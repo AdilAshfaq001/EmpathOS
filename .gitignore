@@ -1,0 +1,44 @@
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+serviceAccount*.json
+*-firebase-adminsdk-*.json
+
+# Node
+node_modules/
+dist/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Firebase
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Android signing and machine paths
+local.properties
+key.properties
+*.jks
+*.keystore
+
+# Flutter
+.dart_tool/
+.flutter-plugins-dependencies
+build/
+
+# Logs
+*.log
+
+# Claude Code (local settings and tooling)
+.claude/
+
+# OS / editor
+.DS_Store
+Thumbs.db

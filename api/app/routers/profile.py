@@ -1,0 +1,216 @@
+"""Therapist public profile, weekly availability and publishing (design doc v2,
+sections 3.12, 3.14; mockup M12).
+
+All writes go through here (Firestore rules deny client writes to therapists/*).
+Unverified therapists may edit a draft profile and availability; only Verified
+therapists with a complete profile can publish.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date, timedelta
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from .. import audit, slots
+from ..firebase import SERVER_TIMESTAMP, db
+from ..security import VERIFIED, Principal, therapist
+
+router = APIRouter(prefix="/therapists/me", tags=["profile"])
+
+HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+Mode = Literal["online", "in_person", "both"]
+
+
+def _clean_tags(v: list[str], max_items: int) -> list[str]:
+    out, seen = [], set()
+    for t in v:
+        t = " ".join(t.split())[:30]
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    if len(out) > max_items:
+        raise ValueError(f"Choose at most {max_items}.")
+    return out
+
+
+# ---------------------------------------------------------------- profile
+class ProfileIn(BaseModel):
+    title: str = Field(min_length=3, max_length=60)
+    yearsExperience: int | None = Field(None, ge=0, le=60)
+    about: str = Field("", max_length=800)
+    specialties: list[str] = []
+    languages: list[str] = []
+    sessionFee: int | None = Field(None, ge=0, le=100000)
+    city: str = Field("", max_length=60)
+    clinicAddress: str = Field("", max_length=200)
+
+    @field_validator("specialties")
+    @classmethod
+    def _spec(cls, v):
+        return _clean_tags(v, 8)
+
+    @field_validator("languages")
+    @classmethod
+    def _lang(cls, v):
+        return _clean_tags(v, 6)
+
+    @field_validator("title", "about", "city", "clinicAddress")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        return v.strip()
+
+
+@router.put("/profile")
+def save_profile(body: ProfileIn, p: Principal = Depends(therapist)):
+    ref = db().collection("therapists").document(p.uid)
+    new = body.model_dump()
+    _guard_live(p, profile={**p.therapist.get("profile", {}), **new})
+    # fullName is not editable here: it must match the verified credentials.
+    # Published profiles update live; profile text needs no re-review (section 3.14:
+    # only credential changes send a therapist back to review).
+    ref.update({**{f"profile.{k}": v for k, v in new.items()}, "updatedAt": SERVER_TIMESTAMP})
+    return {"ok": True, "live": bool(p.therapist.get("published"))}
+
+
+def _guard_live(p: Principal, profile: dict | None = None, schedule: dict | None = None) -> None:
+    """A published profile must stay complete. To pause, hide the profile or add time off."""
+    t = p.therapist
+    if not t.get("published"):
+        return
+    after = {**t, "profile": profile or t.get("profile", {}), "schedule": schedule or t.get("schedule")}
+    missing = missing_for_publish(after)
+    if missing:
+        raise HTTPException(
+            400,
+            "Your profile is live, so it still needs " + ", ".join(missing)
+            + ". To stop taking bookings, hide your profile or add time off instead.",
+        )
+
+
+# ---------------------------------------------------------------- schedule
+class Range(BaseModel):
+    start: str
+    end: str
+    mode: Mode = "online"
+
+    @field_validator("start", "end")
+    @classmethod
+    def _hm(cls, v: str) -> str:
+        if not HM.match(v) or int(v[3:]) % 5:
+            raise ValueError("Use times like 09:00 or 17:30, in 5-minute steps.")
+        return v
+
+
+class TimeOff(BaseModel):
+    from_: date = Field(alias="from")
+    to: date
+
+    @model_validator(mode="after")
+    def _order(self):
+        if self.to < self.from_:
+            raise ValueError("Time off must end on or after the day it starts.")
+        return self
+
+
+class ScheduleIn(BaseModel):
+    sessionMinutes: Literal[30, 45, 50, 60, 90] = 50
+    bufferMinutes: Literal[0, 5, 10, 15, 30] = 10
+    weekly: dict[Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"], list[Range]] = {}
+    timeOff: list[TimeOff] = []
+
+    @model_validator(mode="after")
+    def _check(self):
+        for day, ranges in self.weekly.items():
+            if len(ranges) > 6:
+                raise ValueError(f"At most 6 time ranges per day ({day}).")
+            spans = sorted((r.start, r.end) for r in ranges)
+            for s, e in spans:
+                mins = (int(e[:2]) * 60 + int(e[3:])) - (int(s[:2]) * 60 + int(s[3:]))
+                if mins < self.sessionMinutes:
+                    raise ValueError(f"Each range must fit at least one {self.sessionMinutes}-minute session ({day} {s} to {e}).")
+            for (s1, e1), (s2, e2) in zip(spans, spans[1:]):
+                if s2 < e1:
+                    raise ValueError(f"Time ranges overlap on {day} ({s1}–{e1} and {s2}–{e2}).")
+        if len(self.timeOff) > 20:
+            raise ValueError("At most 20 time-off periods.")
+        return self
+
+
+@router.put("/schedule")
+def save_schedule(body: ScheduleIn, p: Principal = Depends(therapist)):
+    today = date.today()
+    schedule = {
+        "sessionMinutes": body.sessionMinutes,
+        "bufferMinutes": body.bufferMinutes,
+        "weekly": {d: [r.model_dump() for r in body.weekly.get(d, [])] for d in slots.DAYS},
+        # past time off is dropped
+        "timeOff": [{"from": t.from_.isoformat(), "to": t.to.isoformat()} for t in body.timeOff if t.to >= today],
+    }
+    has_ranges = any(schedule["weekly"][d] for d in slots.DAYS)
+    _guard_live(p, schedule=schedule)
+    db().collection("therapists").document(p.uid).update(
+        {"schedule": schedule, "hasSchedule": has_ranges, "updatedAt": SERVER_TIMESTAMP}
+    )
+    result = slots.sync(p.uid, schedule)
+    return {"schedule": schedule, **result, "windowDays": slots.WINDOW_DAYS}
+
+
+# ---------------------------------------------------------------- publish
+class PublishIn(BaseModel):
+    published: bool
+
+
+def missing_for_publish(t: dict) -> list[str]:
+    prof, sched = t.get("profile", {}), t.get("schedule") or {}
+    missing = []
+    if len(prof.get("title", "")) < 3:
+        missing.append("a title")
+    if len(prof.get("about", "")) < 40:
+        missing.append("an About section of at least 40 characters")
+    if not prof.get("specialties"):
+        missing.append("at least one specialty")
+    if not prof.get("languages"):
+        missing.append("at least one language")
+    ranges = [r for d in slots.DAYS for r in sched.get("weekly", {}).get(d, [])]
+    if not ranges:
+        missing.append("weekly availability")
+    if any(r["mode"] != "online" for r in ranges) and not (prof.get("city") and prof.get("clinicAddress")):
+        missing.append("a city and clinic address for in-person sessions")
+    return missing
+
+
+@router.post("/publish")
+def publish(body: PublishIn, p: Principal = Depends(therapist)):
+    t = p.therapist
+    if body.published:
+        if t.get("verificationStatus") != VERIFIED:
+            raise HTTPException(403, "You can publish your profile once you're verified.")
+        missing = missing_for_publish(t)
+        if missing:
+            raise HTTPException(400, "Before publishing, add " + ", ".join(missing) + ".")
+    if bool(t.get("published")) == body.published:
+        return {"published": body.published}
+    db().collection("therapists").document(p.uid).update(
+        {"published": body.published, "publishedAt": SERVER_TIMESTAMP if body.published else None,
+         "updatedAt": SERVER_TIMESTAMP}
+    )
+    audit.log(p, "Published profile" if body.published else "Hid profile", "therapist", p.uid, p.name)
+    return {"published": body.published}
+
+
+# ---------------------------------------------------------------- daily job
+def extend_all_slots() -> int:
+    """Roll every active schedule's 28-day window forward (APScheduler, daily)."""
+    n = 0
+    for snap in db().collection("therapists").where("hasSchedule", "==", True).stream():
+        t = snap.to_dict()
+        if t.get("verificationStatus") in ("Suspended", "Rejected", "Expired"):
+            continue
+        sched = dict(t["schedule"])
+        sched["timeOff"] = [x for x in sched.get("timeOff", []) if date.fromisoformat(x["to"]) >= date.today() - timedelta(days=1)]
+        slots.sync(snap.id, sched)
+        n += 1
+    return n

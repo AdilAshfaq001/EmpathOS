@@ -1,0 +1,19 @@
+fastapi==0.115.*
+uvicorn[standard]==0.32.*
+pydantic-settings==2.*
+email-validator==2.*
+firebase-admin==6.*
+cryptography==44.*
+pyotp==2.9.*
+python-multipart==0.0.*
+livekit-api==0.8.*
+livekit==1.*  # rtc SDK: sim_client join and the live system tests (real participants)
+apscheduler==3.10.*
+google-genai==3.*  # journal topics (Gemini)
+tzdata
+
+# dev / tests
+pytest==8.*
+PyJWT==2.*  # system tests read the room token claims
+httpx==0.28.*
+playwright==1.*  # browser system test (drives your installed Microsoft Edge)
