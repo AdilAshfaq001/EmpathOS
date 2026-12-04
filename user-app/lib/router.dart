@@ -1,0 +1,126 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import 'data/models.dart';
+import 'features/appointments/appointment_detail_screen.dart';
+import 'features/appointments/appointments_screen.dart';
+import 'features/auth/auth_screens.dart';
+import 'features/call/call_screen.dart';
+import 'features/call/precall_screen.dart';
+import 'features/call/rating_screen.dart';
+import 'features/home/home_screen.dart';
+import 'features/journal/entry_editor_screen.dart';
+import 'features/journal/journal_insights_screen.dart';
+import 'features/journal/journal_list_screen.dart';
+import 'features/journal/sharing_screen.dart';
+import 'features/journal/speak_screen.dart';
+import 'features/notifications/notifications_screen.dart';
+import 'features/therapists/booking_screen.dart';
+import 'features/therapists/discover_screen.dart';
+import 'features/therapists/therapist_profile_screen.dart';
+import 'state/providers.dart';
+
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+
+const _authRoutes = {'/welcome', '/sign-in', '/sign-up', '/forgot'};
+
+/// Where to send someone, given their session (null = stay).
+String? redirectFor(AsyncValue<AppUser?> session, String location) {
+  if (session.isLoading && !session.hasValue) return location == '/splash' ? null : '/splash';
+  final signedIn = session.valueOrNull?.isClient ?? false;
+  final onAuth = _authRoutes.contains(location);
+  if (!signedIn) return onAuth ? null : '/welcome';
+  if (onAuth || location == '/splash') return '/';
+  return null;
+}
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final session = ValueNotifier<AsyncValue<AppUser?>>(const AsyncLoading());
+  ref.listen(sessionProvider, (_, next) => session.value = next, fireImmediately: true);
+  ref.onDispose(session.dispose);
+
+  return GoRouter(
+    navigatorKey: rootNavigatorKey,
+    initialLocation: '/',
+    refreshListenable: session,
+    redirect: (context, state) => redirectFor(session.value, state.matchedLocation),
+    routes: [
+      GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
+      GoRoute(path: '/welcome', builder: (_, _) => const WelcomeScreen()),
+      GoRoute(path: '/sign-in', builder: (_, _) => const SignInScreen()),
+      GoRoute(path: '/sign-up', builder: (_, _) => const SignUpScreen()),
+      GoRoute(path: '/forgot', builder: (_, _) => const ForgotPasswordScreen()),
+      GoRoute(
+        path: '/',
+        builder: (_, _) => const HomeScreen(),
+        routes: [
+          GoRoute(
+            path: 'therapists',
+            builder: (_, _) => const DiscoverScreen(),
+            routes: [
+              GoRoute(
+                path: ':tid',
+                builder: (_, s) => TherapistProfileScreen(therapistId: s.pathParameters['tid']!),
+                routes: [
+                  GoRoute(
+                    path: 'book',
+                    builder: (_, s) => BookingScreen(
+                      therapistId: s.pathParameters['tid']!,
+                      rescheduleId: s.uri.queryParameters['reschedule'],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          GoRoute(
+            path: 'appointments',
+            builder: (_, s) => AppointmentsScreen(showPast: s.uri.queryParameters['tab'] == 'past'),
+            routes: [
+              GoRoute(
+                path: ':aid',
+                builder: (_, s) => AppointmentDetailScreen(appointmentId: s.pathParameters['aid']!),
+                routes: [
+                  GoRoute(
+                    path: 'precall',
+                    builder: (_, s) => PreCallScreen(appointmentId: s.pathParameters['aid']!),
+                  ),
+                  GoRoute(
+                    path: 'call',
+                    builder: (_, s) => CallScreen(
+                      appointmentId: s.pathParameters['aid']!,
+                      start: s.extra is CallStart ? s.extra! as CallStart : const CallStart(),
+                    ),
+                  ),
+                  GoRoute(
+                    path: 'rate',
+                    builder: (_, s) => RatingScreen(appointmentId: s.pathParameters['aid']!),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          GoRoute(path: 'notifications', builder: (_, _) => const NotificationsScreen()),
+          GoRoute(
+            path: 'journal',
+            builder: (_, _) => const JournalListScreen(),
+            routes: [
+              GoRoute(
+                path: 'new',
+                builder: (_, s) => EntryEditorScreen(spokenText: s.extra is SpokenDraft ? (s.extra! as SpokenDraft).text : null),
+              ),
+              GoRoute(path: 'speak', builder: (_, _) => const SpeakScreen()),
+              GoRoute(path: 'insights', builder: (_, _) => const JournalInsightsScreen()),
+              GoRoute(
+                path: 'sharing',
+                builder: (_, s) => SharingScreen(therapistId: s.uri.queryParameters['therapist']),
+              ),
+              GoRoute(path: ':jid', builder: (_, s) => EntryEditorScreen(entryId: s.pathParameters['jid']!)),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+});

@@ -1,0 +1,201 @@
+rules_version = '2';
+
+// EmpathOS Firestore rules (design doc v2, section 6).
+// Deny by default. Anything that needs trust (roles, verification, booking
+// acceptance, notes, guidance, credential files, MFA secrets, audit log) is
+// written by the FastAPI backend with the Admin SDK, which bypasses these rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function role() { return signedIn() ? request.auth.token.get('role', '') : ''; }
+    function isUser() { return role() == 'user'; }
+
+    // Therapists and admins must have a verified email AND have passed the
+    // TOTP step. The backend only puts `mfa: true` into a session's token
+    // after a correct authenticator or backup code (custom token claim).
+    function strongAuth() {
+      return request.auth.token.email_verified == true
+          && request.auth.token.get('mfa', false) == true;
+    }
+    function isTherapist() { return role() == 'therapist' && strongAuth(); }
+    function isAdmin() { return role() == 'admin' && strongAuth(); }
+
+    function therapistDoc(tid) {
+      return get(/databases/$(database)/documents/therapists/$(tid)).data;
+    }
+    function isVerifiedTherapist(tid) {
+      return isTherapist() && request.auth.uid == tid
+          && therapistDoc(tid).verificationStatus == 'Verified';
+    }
+    function onlyChanges(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    // ---------- users (Android app) ----------
+    function owner(uid) { return signedIn() && request.auth.uid == uid && isUser(); }
+
+    match /users/{uid} {
+      allow read, write: if owner(uid);
+
+      // One level down: journals, contacts, anchor cards, activities, consents.
+      // Companion sessions and insight cards are written by the backend only.
+      match /{col}/{docId} {
+        allow read: if owner(uid);
+        allow write: if owner(uid) && !(col in ['sessions', 'insightCards', 'journals']);
+      }
+      // Journal entries (section 3.9). The app writes them directly, so saves work
+      // offline; the id is made on the phone (clientId), so retries never duplicate.
+      // Written ('text') or spoken ('voice': turned into text on the phone, then
+      // checked by the client; no audio is ever stored). The source can't change
+      // later. Topics are written by the backend (Gemini) only; the app may only
+      // ask for a fresh analysis ('pending').
+      match /journals/{jid} {
+        function validEntry(d) {
+          return d.get('text', '') is string && d.get('text', '').size() <= 20000
+            && d.get('title', '') is string && d.get('title', '').size() <= 120
+            && d.get('source', 'text') in ['text', 'voice']
+            && d.get('clientId', jid) == jid
+            && d.get('createdAt', request.time) is timestamp
+            && (d.get('editedAt', null) == null || d.get('editedAt', null) is timestamp)
+            && d.get('version', 1) is int;
+        }
+        allow delete: if owner(uid);
+        allow create: if owner(uid) && validEntry(request.resource.data)
+          && request.resource.data.keys().hasOnly(
+               ['title', 'text', 'source', 'clientId', 'createdAt', 'editedAt', 'version', 'analysisStatus'])
+          && request.resource.data.get('analysisStatus', 'pending') == 'pending';
+        allow update: if owner(uid) && validEntry(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['title', 'text', 'editedAt', 'version', 'analysisStatus'])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['analysisStatus'])
+              || request.resource.data.analysisStatus == 'pending');
+      }
+      match /sessions/{sid}/states/{t} { allow read: if owner(uid); allow write: if false; }
+      match /sessions/{sid}/turns/{n} { allow read, write: if false; }
+    }
+
+    // ---------- therapists ----------
+    match /therapists/{tid} {
+      // Public profile once Verified and published; owner and admins always.
+      allow read: if (resource.data.verificationStatus == 'Verified'
+                      && resource.data.get('published', false) == true)
+                  || (isTherapist() && request.auth.uid == tid)
+                  || isAdmin();
+
+      // All writes go through the backend (profile, schedule and publishing are
+      // validated there; publishing needs Verified and a complete profile).
+      allow write: if false;
+
+      // Contact details (email, phone): never public. Owner reads; backend writes.
+      match /private/{doc} {
+        allow read: if isTherapist() && request.auth.uid == tid;
+        allow write: if false;
+      }
+
+      // Credentials, files and chunks: backend only (encrypted).
+      match /credentials/{cid} { allow read, write: if false; }
+      match /files/{fileId}/{rest=**} { allow read, write: if false; }
+
+      // Slots: generated by the backend from the weekly schedule. Readable by
+      // anyone once the therapist is Verified and published; owner always.
+      // Booking happens in a backend transaction (no client writes). Because
+      // they are public, slots never name the client: a booked slot only has
+      // booked: true and the id of its appointment.
+      match /availability/{slotId} {
+        allow read: if (therapistDoc(tid).verificationStatus == 'Verified'
+                        && therapistDoc(tid).get('published', false) == true)
+                    || (isTherapist() && request.auth.uid == tid);
+        allow write: if false;
+      }
+
+      // Notebook templates (W10): the therapist's own; no client data inside.
+      match /templates/{id} {
+        allow read, delete: if isTherapist() && request.auth.uid == tid;
+        allow create, update: if isTherapist() && request.auth.uid == tid
+          && request.resource.data.keys().hasOnly(['name', 'sections', 'updatedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
+          && request.resource.data.sections is list
+          && request.resource.data.sections.size() <= 12;
+      }
+    }
+
+    // ---------- appointments ----------
+    match /appointments/{aid} {
+      allow read: if signedIn() && (
+                    (isUser() && resource.data.userId == request.auth.uid)
+                 || (isTherapist() && resource.data.therapistId == request.auth.uid));
+      allow write: if false; // status changes go through the backend
+      match /events/{id} { allow read, write: if false; }
+    }
+
+    // ---------- consent-based sharing (section 3.13) ----------
+    // Document id: {userId}_{therapistId}_{itemType}_{itemRef}; itemRef is the
+    // journal id, or 'all' for the insightCards and trends categories.
+    // Therapists read shared items through the backend, which only returns
+    // what an active share covers.
+    match /shares/{shareId} {
+      function validNewShare(d) {
+        return d.keys().hasOnly(['userId', 'therapistId', 'itemType', 'itemRef', 'sharedAt', 'revokedAt'])
+          && d.userId == request.auth.uid
+          && d.itemType in ['journal', 'insightCards', 'trends']
+          && ((d.itemType == 'journal'
+               && exists(/databases/$(database)/documents/users/$(request.auth.uid)/journals/$(d.itemRef)))
+              || (d.itemType != 'journal' && d.itemRef == 'all'))
+          && shareId == d.userId + '_' + d.therapistId + '_' + d.itemType + '_' + d.itemRef
+          && therapistDoc(d.therapistId).verificationStatus == 'Verified'
+          && d.sharedAt == request.time
+          && d.revokedAt == null;
+      }
+      allow read: if (isUser() && resource.data.userId == request.auth.uid)
+                  || (isVerifiedTherapist(resource.data.therapistId)
+                      && resource.data.get('revokedAt', null) == null);
+      allow create: if isUser() && validNewShare(request.resource.data);
+      allow update: if isUser() && resource.data.userId == request.auth.uid
+        && onlyChanges(['revokedAt', 'sharedAt'])
+        && (
+          // revoke
+          (resource.data.revokedAt == null && request.resource.data.revokedAt == request.time
+            && request.resource.data.sharedAt == resource.data.sharedAt)
+          // share again after revoking
+          || (resource.data.revokedAt != null && request.resource.data.revokedAt == null
+            && request.resource.data.sharedAt == request.time
+            && therapistDoc(resource.data.therapistId).verificationStatus == 'Verified')
+        );
+      allow delete: if false;
+    }
+
+    // ---------- guidance (status only; rules and flags are backend/therapist) ----------
+    match /guidance/{gid} {
+      allow read: if (isUser() && resource.data.userId == request.auth.uid)
+                  || (isTherapist() && resource.data.therapistId == request.auth.uid);
+      allow write: if false;
+      match /rules/{rid} { allow read, write: if false; }
+      match /flags/{fid} {
+        allow read: if isTherapist()
+          && get(/databases/$(database)/documents/guidance/$(gid)).data.therapistId == request.auth.uid;
+        allow write: if false;
+      }
+    }
+
+    // ---------- notebooks: encrypted, backend only ----------
+    match /notebooks/{nid}/{rest=**} { allow read, write: if false; }
+
+    // ---------- notifications ----------
+    match /notifications/{id} {
+      allow read: if signedIn() && resource.data.recipientId == request.auth.uid;
+      allow update: if signedIn() && resource.data.recipientId == request.auth.uid
+                    && onlyChanges(['readAt']);
+      allow create, delete: if false;
+    }
+
+    // ---------- admin-only / backend-only ----------
+    match /auditLog/{id} { allow read: if isAdmin(); allow write: if false; }
+    match /config/{doc} { allow read: if signedIn(); allow write: if false; }
+    match /mfa/{uid} { allow read, write: if false; }
+    match /keys/{id} { allow read, write: if false; }
+    match /evidence/{rest=**} { allow read, write: if false; }
+  }
+}

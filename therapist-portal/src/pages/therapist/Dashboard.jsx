@@ -1,0 +1,314 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useOutletContext } from 'react-router'
+import { useSession } from '../../auth/session'
+import { PageHeader } from '../../components/AppShell'
+import Icon from '../../components/Icon'
+import { Alert, Button, Chip, Loading, Panel } from '../../components/ui'
+import {
+  MODE_LABEL,
+  S,
+  SCHEDULED,
+  UPCOMING,
+  dayKey,
+  fmtSlot,
+  fmtTime,
+  lastMonths,
+  monthKey,
+  needsClosing,
+  useNow,
+  weekStart,
+} from '../../lib/appointments'
+import StatusChip from '../../components/StatusChip'
+import { useAppointmentAction } from '../../lib/useAppointmentAction'
+import { clientsApi, shareTitle } from '../../lib/clients'
+import { timeAgo } from '../../lib/format'
+
+function greeting(now) {
+  const h = Number(now.toLocaleString('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Asia/Karachi' }))
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
+}
+
+function firstName(full = '') {
+  const parts = full.trim().split(/\s+/)
+  return /^dr\.?$/i.test(parts[0]) ? `${parts[0]} ${parts[parts.length - 1]}` : parts[0]
+}
+
+function Kpi({ n, label, sub }) {
+  return (
+    <div className="kp">
+      <strong>{n}</strong>
+      <span>{label}</span>
+      {sub && <small>{sub}</small>}
+    </div>
+  )
+}
+
+function Today({ rows, now, act }) {
+  const navigate = useNavigate()
+  if (!rows.length) return <p className="wp sm">No sessions today.</p>
+  const next = rows.find((a) => UPCOMING.includes(a.status) && a.end > now)
+  return (
+    <div className="sch">
+      {rows.map((a) => {
+        const finished = a.status === S.COMPLETED || a.status === S.NO_SHOW
+        return (
+          <div key={a.id} className={`si${finished ? ' done' : ''}${a === next ? ' next' : ''}`}>
+            <time>{fmtTime(a.start)}</time>
+            <div className="f1">
+              <strong>{a.userDisplayName}</strong>
+              <small>
+                {a.sessionNumber === 1 ? 'First session' : a.sessionNumber ? `Session ${a.sessionNumber}` : ''} ·{' '}
+                {MODE_LABEL[a.mode]}
+              </small>
+            </div>
+            {a.status === S.READY || a.status === S.IN_PROGRESS ? (
+              <Button size="sm" icon="cam" onClick={() => navigate(`/session/${a.id}`)}>Join</Button>
+            ) : needsClosing(a, now) ? (
+              <Button size="sm" variant="sec" busy={act.isBusy(a, 'complete')} onClick={() => act.run(a, 'complete')}>
+                Mark completed
+              </Button>
+            ) : (
+              <StatusChip status={a.status} />
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Attention({ items }) {
+  if (!items.length) return <p className="wp sm">You're all caught up.</p>
+  return (
+    <div className="att">
+      {items.map((it) => (
+        <Link key={it.key} to={it.to} className="lr go">
+          <Icon name={it.icon} size={18} className="mu" />
+          <div className="f1">
+            <strong>{it.title}</strong>
+            <small>{it.sub}</small>
+          </div>
+          <Icon name="chev" size={16} className="mu" />
+        </Link>
+      ))}
+    </div>
+  )
+}
+
+/** Shares received in the last 7 days (section 3.13): only active ones are returned. */
+function RecentShares() {
+  const [state, setState] = useState({ rows: null, error: '' })
+  useEffect(() => {
+    let live = true
+    clientsApi
+      .recent(7)
+      .then((r) => live && setState({ rows: r.shares, error: '' }))
+      .catch((e) => live && setState({ rows: [], error: e.message }))
+    return () => {
+      live = false
+    }
+  }, [])
+  if (state.error) return <Alert tone="error">{state.error}</Alert>
+  if (!state.rows) return <p className="wp sm">Loading…</p>
+  if (!state.rows.length) return <p className="wp sm">Nothing new this week. Clients decide what to share with you.</p>
+  return (
+    <div className="att">
+      {state.rows.slice(0, 6).map((r, i) => (
+        <Link
+          key={`${r.clientUid}-${r.itemType}-${r.journalId || i}`}
+          to={r.journalId ? `/clients/${r.clientUid}?tab=journals&j=${r.journalId}` : `/clients/${r.clientUid}`}
+          className="lr go"
+        >
+          <Icon name={r.itemType === 'journal' ? 'book' : r.itemType === 'trends' ? 'wave' : 'sparkle'} size={18} className="mu" />
+          <div className="f1">
+            <strong>{r.clientName}</strong>
+            <small>
+              {shareTitle(r)} · {timeAgo(r.sharedAt)} ago
+            </small>
+          </div>
+          <Icon name="chev" size={16} className="mu" />
+        </Link>
+      ))}
+    </div>
+  )
+}
+
+const monthName = (key, style = 'short') =>
+  new Date(`${key}-15T00:00:00Z`).toLocaleDateString('en-GB', { month: style, year: style === 'long' ? 'numeric' : undefined, timeZone: 'UTC' })
+
+/** Grouped columns: scheduled vs completed sessions, last 6 months. */
+function MonthlyChart({ data }) {
+  const [hover, setHover] = useState(null)
+  const max = Math.max(4, ...data.map((d) => d.scheduled))
+  const step = Math.ceil(max / 4)
+  const top = step * 4
+  const ticks = [0, 1, 2, 3, 4].map((i) => i * step)
+  return (
+    <figure className="mch">
+      <div className="mlg" aria-hidden="true">
+        <span><i className="s1" />Scheduled</span>
+        <span><i className="s2" />Completed</span>
+      </div>
+      <div className="mplot" role="img" aria-label={data.map((d) => `${monthName(d.key, 'long')}: ${d.scheduled} scheduled, ${d.completed} completed`).join('. ')}>
+        <div className="max" aria-hidden="true">
+          {ticks.map((t) => (
+            <span key={t} style={{ bottom: `${(t / top) * 100}%` }}>{t}</span>
+          ))}
+        </div>
+        <div className="mgrid" aria-hidden="true">
+          {ticks.map((t) => (
+            <i key={t} style={{ bottom: `${(t / top) * 100}%` }} />
+          ))}
+        </div>
+        <div className="mcols">
+          {data.map((d) => (
+            <div
+              key={d.key}
+              className={`mcol${hover === d.key ? ' on' : ''}`}
+              onMouseEnter={() => setHover(d.key)}
+              onMouseLeave={() => setHover(null)}
+              onFocus={() => setHover(d.key)}
+              onBlur={() => setHover(null)}
+              tabIndex={0}
+            >
+              <div className="mbars">
+                <b className="s1" style={{ height: `${(d.scheduled / top) * 100}%` }} />
+                <b className="s2" style={{ height: `${(d.completed / top) * 100}%` }} />
+              </div>
+              <span className="mlab">{monthName(d.key)}</span>
+              {hover === d.key && (
+                <div className="mtip" role="tooltip">
+                  <strong>{monthName(d.key, 'long')}</strong>
+                  <span><i className="s1" /><b>{d.scheduled}</b>scheduled</span>
+                  <span><i className="s2" /><b>{d.completed}</b>completed</span>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+      <details className="tview">
+        <summary>Show as a table</summary>
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Month</th>
+              <th className="r">Scheduled</th>
+              <th className="r">Completed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((d) => (
+              <tr key={d.key}>
+                <td>{monthName(d.key, 'long')}</td>
+                <td className="r">{d.scheduled}</td>
+                <td className="r">{d.completed}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </figure>
+  )
+}
+
+export default function Dashboard() {
+  const { appts } = useOutletContext()
+  const s = useSession()
+  const now = useNow()
+  const act = useAppointmentAction()
+  const rows = appts.rows
+  if (!rows) return <Loading label="Loading your dashboard…" />
+
+  const today = dayKey(now)
+  const live = rows.filter((a) => SCHEDULED.includes(a.status))
+  const todays = live.filter((a) => dayKey(a.start) === today)
+  const nextToday = todays.find((a) => UPCOMING.includes(a.status) && a.start > now)
+
+  const wk = weekStart(now)
+  const lastWk = new Date(wk.getTime() - 7 * 864e5)
+  const nextWk = new Date(wk.getTime() + 7 * 864e5)
+  const thisWeek = live.filter((a) => a.start >= wk && a.start < nextWk).length
+  const prevWeek = live.filter((a) => a.start >= lastWk && a.start < wk).length
+  const diff = thisWeek - prevWeek
+  const weekSub = diff === 0 ? 'same as last week' : `${Math.abs(diff)} ${diff > 0 ? 'more' : 'fewer'} than last week`
+
+  const requests = rows.filter((a) => a.status === S.PENDING && a.start > now)
+  const month = monthKey(now)
+  const completedMonth = rows.filter((a) => a.status === S.COMPLETED && monthKey(a.start) === month).length
+
+  const months = lastMonths(now, 6).map((key) => ({
+    key,
+    scheduled: live.filter((a) => monthKey(a.start) === key).length,
+    completed: live.filter((a) => a.status === S.COMPLETED && monthKey(a.start) === key).length,
+  }))
+
+  const attention = [
+    ...requests.map((a) => ({
+      key: a.id,
+      icon: 'cal',
+      title: `${a.userDisplayName} requested ${fmtSlot(a.start)}`,
+      sub: `${MODE_LABEL[a.mode]} · accept or reject`,
+      to: '/appointments?tab=requests',
+    })),
+    ...rows
+      .filter((a) => needsClosing(a, now))
+      .map((a) => ({
+        key: a.id,
+        icon: 'check',
+        title: `Mark the session with ${a.userDisplayName}`,
+        sub: `${fmtSlot(a.start)} · in person · completed or no-show`,
+        to: '/appointments?tab=upcoming',
+      })),
+    ...rows
+      .filter((a) => a.status === S.IN_PROGRESS && a.roomClosedAt)
+      .map((a) => ({
+        key: `${a.id}-closed`,
+        icon: 'cam',
+        title: `End the session with ${a.userDisplayName}`,
+        sub: `${fmtSlot(a.start)} · everyone left and the video room closed`,
+        to: `/session/${a.id}`,
+      })),
+  ]
+
+  const name = firstName(s.therapist?.profile?.fullName)
+  const dateLine = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Karachi' })
+
+  return (
+    <>
+      <PageHeader title={`${greeting(now)}${name ? `, ${name}` : ''}`} crumb={dateLine} />
+      <div className="wc">
+        {appts.error && <Alert tone="error">Couldn't load appointments: {appts.error}</Alert>}
+        {act.error && <Alert tone="error">{act.error}</Alert>}
+        {!s.therapist?.published && (
+          <Alert tone="info">
+            Your profile is hidden, so clients can't book you yet. <Link to="/profile">Finish and publish your profile</Link>.
+          </Alert>
+        )}
+        <div className="kps">
+          <Kpi n={todays.length} label={`session${todays.length === 1 ? '' : 's'} today`} sub={nextToday ? `next at ${fmtTime(nextToday.start)}` : todays.length ? 'none left today' : ''} />
+          <Kpi n={thisWeek} label="this week" sub={weekSub} />
+          <Kpi n={requests.length} label={`booking request${requests.length === 1 ? '' : 's'}`} sub={requests.length ? 'waiting for you' : 'all answered'} />
+          <Kpi n={completedMonth} label="completed this month" sub={monthName(month, 'long')} />
+        </div>
+        <div className="g2w">
+          <Panel title="Today" right={<Link to="/appointments?tab=upcoming" className="sm">All appointments</Link>}>
+            <Today rows={todays} now={now} act={act} />
+          </Panel>
+          <Panel title="Needs your attention" right={attention.length ? <Chip tone="new">{attention.length}</Chip> : null}>
+            <Attention items={attention} />
+          </Panel>
+        </div>
+        <div className="g2w">
+          <Panel title="Sessions per month">
+            <MonthlyChart data={months} />
+            <p className="wp sm">Scheduled counts accepted sessions, including no-shows. Cancelled and rejected requests are left out.</p>
+          </Panel>
+          <Panel title="Shared with you this week" right={<Link to="/clients" className="sm">All clients</Link>}>
+            <RecentShares />
+          </Panel>
+        </div>
+      </div>
+    </>
+  )
+}

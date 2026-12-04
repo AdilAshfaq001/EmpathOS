@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The Flutter tool needs it to communicate with the running application
+         to allow setting breakpoints, to provide hot reload, etc.
+    -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Debug builds only: allow plain http to the local API (localhost through
+         `adb reverse` on a USB tablet, 10.0.2.2 on the emulator). Release builds
+         talk to the API over https. -->
+    <application android:networkSecurityConfig="@xml/dev_network" />
+</manifest>
