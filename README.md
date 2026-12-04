@@ -1,231 +1,174 @@
 # EmpathOS
 
-Source of truth: `files/EmpathOS Product & Technical Design Document v2.md`.
-Where the mockups (`files/index.html`) disagree with v2, v2 wins (no SMS 2FA, backup codes instead;
-no counsellors; 3 MB uploads).
+**A mental-health platform that connects people in Pakistan with verified therapists.** Clients use an Android app to
+find a psychiatrist or clinical psychologist, book a session, meet over video and keep a private journal. Therapists
+use a web portal to manage their hours, hold sessions and write encrypted clinical notes beside the video.
+
+EmpathOS is a final-year project. The design reference is the
+[Product & Technical Design Document](files/EmpathOS%20Product%20%26%20Technical%20Design%20Document%20v2.md).
+This first phase builds the platform: therapists, booking, video sessions, notes and journaling. The AI companion
+comes in a later phase.
+
+<p>
+  <img src="docs/screenshots/portal-dashboard.png" alt="Therapist portal dashboard" width="49%">
+  <img src="docs/screenshots/portal-session-room.png" alt="Video session with notes beside the video" width="49%">
+</p>
+<p>
+  <img src="docs/screenshots/app-home.png" alt="App home screen" width="24%">
+  <img src="docs/screenshots/app-journal-topics.png" alt="Journal entry with topics found by Gemini" width="24%">
+  <img src="docs/screenshots/app-voice-live.png" alt="Speaking a journal entry, words appearing live" width="24%">
+  <img src="docs/screenshots/app-voice-check.png" alt="Checking the spoken text before saving" width="24%">
+</p>
+
+## Features
+
+### For clients (Android app)
+- **Find a therapist:** only verified psychiatrists (PMDC) and clinical psychologists (HEC) who have published a
+  profile. Search, concern filters and the next open time.
+- **Book a session:** live open times, video or in person, an optional note, and changing or cancelling until the start.
+- **Video sessions:** a pre-call check, a waiting room, a two-person LiveKit call, and a star rating afterwards.
+  Emergency numbers are one tap away during a call.
+- **Journal:**
+  - write, edit and delete entries, also offline (entries upload by themselves later, exactly once);
+  - Gemini finds the stressors and events in each entry;
+  - share any entry with a therapist who accepted you, and stop sharing at any time;
+  - weekly journal insights.
+- **Speak a journal entry:** speech is turned into text **on the phone** while you talk (sherpa-onnx). The audio is
+  never saved or uploaded, and you check and fix the text before anything is saved.
+- **In-app notifications** for booking changes.
+
+### For therapists (web portal)
+- **Join and get verified:** email verification, an authenticator app (2FA) and uploaded credentials for an admin to
+  review.
+- **Profile and availability:** a public profile, weekly hours that become bookable times, and time off.
+- **Appointments:** accept or reject requests, see today's sessions, and a dashboard of sessions per month.
+- **Video sessions** in the browser, with the client's attendance read from LiveKit and automatic no-show handling.
+- **Notebook:**
+  - encrypted clinical notes (SOAP and other templates) that save as you type;
+  - finalize a note, then add addenda;
+  - follow-ups carried to the next session, and search across notebooks.
+- **Shared records:** read the journal entries a client chose to share, with their topics.
+
+### For admins
+- Review credential evidence, verify or reject therapists, suspend and restore accounts, and read the audit log.
+
+## Privacy and security
+
+- **Two-factor sign-in** for therapists and admins (authenticator codes plus single-use backup codes). The backend
+  checks the code and adds an `mfa` claim that the API and the Firestore rules require.
+- **Encrypted notes and credentials:** AES-256-GCM with a separate key for each therapist. Those keys are themselves
+  encrypted with a master key that lives only on the server.
+- **The client decides what is shared.** Therapists see only the entries a client shares, and lose access as soon as
+  sharing stops.
+- **Voice stays on the device.** Speech recognition runs on the phone, and no recording is kept.
+- **Firestore security rules:** the apps write only their own data (journal entries and shares). Bookings,
+  statuses, verification and notes go through the backend.
+- **Booked times stay private:** a booked time says only that it is taken, never who booked it.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  app["Android app<br/>(Flutter)"] -->|REST + Firebase ID token| api["Backend<br/>(FastAPI)"]
+  portal["Therapist portal<br/>(React + Vite)"] -->|REST + Firebase ID token| api
+  app <-->|reads, own writes| fs[("Cloud Firestore<br/>+ security rules")]
+  portal <-->|reads| fs
+  api <-->|Admin SDK| fs
+  app & portal -->|sign-in| auth["Firebase Auth"]
+  api --> lk["LiveKit Cloud<br/>(video)"]
+  app & portal <-->|WebRTC| lk
+  api --> gem["Google Gemini<br/>(journal topics)"]
+```
+
+| Part | Folder | Technology |
+|---|---|---|
+| Android app | [`user-app/`](user-app) | Flutter, Riverpod, go_router, livekit_client, sherpa-onnx |
+| Therapist and admin portal | [`therapist-portal/`](therapist-portal) | React 19, Vite, React Router, TipTap, livekit-client |
+| Backend | [`api/`](api) | Python, FastAPI, Firebase Admin, APScheduler, cryptography, pyotp, google-genai |
+| Database and sign-in | [`firebase/`](firebase) | Firebase Authentication, Cloud Firestore, security rules |
+
+Everything runs on free tiers: the Firebase Spark plan, LiveKit Cloud and Google AI Studio.
+
+## Repository layout
 
 ```
-api/                FastAPI backend (roles, 2FA, encryption, admin actions, LiveKit rooms, notebooks)
-therapist-portal/   React + Vite therapist and admin dashboard
-user-app/           Flutter Android app for clients (booking, video sessions, journal and sharing)
+api/                FastAPI backend: routes, encryption, 2FA, LiveKit rooms, scheduled jobs, tests
+therapist-portal/   React web portal for therapists and admins
+user-app/           Flutter Android app for clients (models for speech-to-text in assets/speech)
 firebase/           Firestore security rules and indexes
-firebase.json       Firebase CLI config (rules + hosting)
+files/              Design documents, UI mockups and the list of deviations from the design
+docs/screenshots/   Screenshots used in this README
 ```
 
-## One-time setup
+## Getting started
 
-1. **Firebase console** (project `empathos-b9b6e`)
-   - Authentication > Sign-in method: enable **Email/Password**.
-   - Firestore: create the database if it doesn't exist.
-   - Project settings > Service accounts > **Generate new private key**. Save it as
-     `api/serviceAccount.json` (git-ignored, never share it).
-2. **Backend**
+You need Python 3.12+, Node.js, the Flutter SDK, the Firebase CLI, and your own Firebase project, LiveKit Cloud
+project and (optionally) a Gemini API key.
+
+1. Create a Firebase project with Email/Password sign-in and Firestore. Save a service-account key as
+   `api/serviceAccount.json`.
+2. Copy `api/.env.example` to `api/.env` and fill it in. It needs the LiveKit keys and a `MASTER_KEY`, and optionally
+   `GEMINI_API_KEY`.
+3. Deploy the rules: `firebase deploy --only firestore:rules,firestore:indexes`.
+4. Start the backend and the portal:
    ```bash
-   cd api
-   python -m venv .venv
-   .venv\Scripts\activate          # Windows
-   pip install -r requirements.txt
+   cd api && python -m venv .venv && .venv\Scripts\activate && pip install -r requirements.txt
+   uvicorn app.main:app --reload --port 8000
+   cd therapist-portal && npm install && npm run dev
    ```
-   `api/.env` holds the LiveKit secret, the `MASTER_KEY` and the `GEMINI_API_KEY` (journal topics; without it,
-   entries simply wait for topics). **Back up `MASTER_KEY` offline**: if it's lost, every notebook and credential
-   file becomes unreadable. See `api/.env.example`. The Gemini key stays in `api/.env` only, never in the apps.
-3. **Deploy Firestore rules** (from the repo root):
-   ```bash
-   firebase login
-   firebase deploy --only firestore:rules,firestore:indexes
-   ```
-4. **Create the first admin** (from `api/`, venv active):
-   ```bash
-   python -m scripts.create_admin --email you@example.com --name "Admin · Your name"
-   ```
+5. Run the app on an Android device: `cd user-app && flutter run --dart-define=API_URL=http://localhost:8000`
+   (after `adb reverse tcp:8000 tcp:8000`).
 
-## Run locally
+The full steps are in **[DEVELOPMENT.md](DEVELOPMENT.md)**:
+- creating the first admin;
+- the Android build settings;
+- helper scripts that simulate clients;
+- running the tests.
 
-```bash
-# terminal 1
-cd api && .venv\Scripts\activate && uvicorn app.main:app --reload --port 8000
-# terminal 2
-cd therapist-portal && npm install && npm run dev
-```
+The Firebase settings in this repository point to the project's own Firebase project. Replace
+`user-app/lib/firebase_options.dart`, `user-app/android/app/google-services.json`,
+`therapist-portal/src/firebase.js` and `.firebaserc` with your own.
 
-Portal: http://localhost:5173 · API docs: http://localhost:8000/docs
+## Testing
 
-## Android app (`user-app/`)
+| Suite | Tests |
+|---|---|
+| Backend unit tests (in-memory fakes for Firestore, Auth, LiveKit and Gemini) | 129 passing |
+| Portal unit tests (Vitest + Testing Library) | 92 passing |
+| App unit and widget tests (`flutter test`) | 169 passing |
+| Live system tests: the real Firebase project, LiveKit and Gemini, the portal in Microsoft Edge (Playwright), and the app on a real Android tablet | 6 suites |
 
-So far the app covers what a client needs to see a therapist: sign up, a Home screen, find a verified therapist,
-book a time, My appointments (change or cancel until the start), the pre-call check, the waiting room, the video
-call, a star rating afterwards, and in-app notifications (push comes later).
+The live system tests cover the whole path:
+- a therapist joins, is verified and publishes;
+- a client books from the app;
+- both hold a real video call while the therapist writes notes;
+- journals are written offline and upload once, shared and unshared;
+- a spoken entry is turned into text on the device.
 
-It also has the **journal**: a one-time privacy notice, writing, editing and deleting entries (also offline; they
-upload by themselves later, once each), topics found by Gemini (stressors and events, no emotions), sharing entries
-with a therapist who accepted the client (and stopping), a Sharing screen and weekly Journal insights. Entries can
-also be **spoken**: the speech becomes text on the tablet itself (sherpa-onnx; no audio is saved or uploaded), and the
-client checks and fixes the text before saving.
+See [DEVELOPMENT.md](DEVELOPMENT.md#tests).
 
-The speech models are bundled in `user-app/assets/speech/` (about 75 MB, Apache-2.0): the streaming English zipformer
-`sherpa-onnx-streaming-zipformer-en-2023-06-26` (int8) and `sherpa-onnx-online-punct-en-2024-08-06` (int8). The first
-use unpacks them to the app's private folder; loading takes about 20 s on the test tablet, so the app loads them once
-and early. To change models, replace the files and bump `SherpaSpeechEngine.modelVersion`.
+## Status
 
-The companion and the full Safety Hub come later; during calls the Safety Hub button offers Rescue 1122 and Police 15.
-A full description of what is built is in `IMPLEMENTED.md`; changes from the design document are in `files/DEVIATIONS.md`.
+| Area | Status |
+|---|---|
+| Therapist onboarding, admin review, profiles and availability | Done |
+| Booking, appointments, notifications (in-app) | Done |
+| Video sessions (LiveKit) with attendance and no-shows | Done |
+| Encrypted notebook, templates, follow-ups | Done |
+| Journal: offline, Gemini topics, sharing, insights, voice entries | Done |
+| AI companion (avatar, voice conversation, memory, emotion detection) | Planned |
+| Therapist guidance for the companion, Wellness Hub, full Safety Hub, push notifications | Planned |
 
-**Tablet over USB (one time):** on the tablet, Settings > About tablet > Software information > tap
-**Build number** 7 times, then Settings > Developer options > **USB debugging** on. Plug it in and allow the
-laptop when the tablet asks. `adb devices` should list it; if it doesn't, install your tablet maker's USB driver
-(Samsung: "Samsung Android USB Driver"). Flutter is in `E:\flutter\bin` (add it to PATH, or prefix commands).
+Details:
+- [IMPLEMENTED.md](IMPLEMENTED.md): everything built so far, screen by screen.
+- [files/DEVIATIONS.md](files/DEVIATIONS.md): where the build differs from the design document, and why.
 
-**Run it** (the API must be running, see above):
+## Acknowledgements
 
-```bash
-# terminal 2: let the tablet's localhost reach the laptop, then start the app
-adb reverse tcp:8000 tcp:8000
-cd user-app
-flutter run --dart-define=API_URL=http://localhost:8000
-```
+- Speech recognition: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). Its English streaming zipformer and
+  punctuation models are bundled under the Apache-2.0 licence.
+- Video: [LiveKit](https://livekit.io).
+- Journal topics: Google Gemini.
 
-The first build takes about 5 to 10 minutes (Gradle); later ones are quick. A few build settings differ from Flutter's
-template on purpose, so keep them when upgrading packages:
-
-- `android/gradle.properties` caps Gradle's memory (the template asks for 8 GB, which crashed the build on this
-  8 GB laptop) and turns off Kotlin's incremental compiler, which fails when the project (`E:`) and the plugin
-  sources (the pub cache on `C:`) are on different drives.
-- `android/settings.gradle.kts` uses Kotlin 2.4, because the Firebase Android SDKs are built with it.
-- `pubspec.yaml` keeps `permission_handler` on 12.x, because 13.x needs Android Gradle Plugin 9.
-
-Run `adb reverse` again whenever you replug the tablet. The emulator needs no `adb reverse`; it reaches the laptop as
-`--dart-define=API_URL=http://10.0.2.2:8000`. Debug builds allow plain `http` only to localhost, 127.0.0.1 and
-10.0.2.2; a release build needs an `https` API URL. Firebase settings for Android are in
-`user-app/lib/firebase_options.dart` and `user-app/android/app/google-services.json` (public client config).
-
-**Try a whole session:** sign up in the app, then make a time that starts in a few minutes on your own (Verified,
-published) therapist account, book it from the tablet, accept it in the portal, and join from both:
-
-```bash
-cd api
-.venv\Scripts\python -m scripts.sim_client slot --therapist you@example.com --in 5            # --mode online|in_person|both
-```
-
-Slots are public, so a booked slot says only `booked: true` (plus the appointment id, which only the two people in
-it can open), never who booked it. This differs from the v2 data model, which had `bookedBy`;
-`python -m scripts.migrate_slots [--apply]` converts old slots.
-
-## Tests
-
-| Suite | Command | What it covers |
-| --- | --- | --- |
-| API unit | `cd api` then `.venv\Scripts\python -m pytest` | Every route on in-memory Firestore, Auth and LiveKit fakes (fast, offline) |
-| Portal unit | `cd therapist-portal` then `npm test` | Components and pages (Vitest + Testing Library), API mocked |
-| App unit and widget | `cd user-app` then `flutter test` | Models, API client, Firestore queries (fake Firestore), every booking, call and journal screen with fake repositories and a scripted call |
-| System (live) | `cd api` then `.venv\Scripts\python -m pytest tests/system -v` | The whole system, M0-M7 and the app on a device, against the real Firebase project, LiveKit Cloud and Gemini |
-
-Run the portal tests from **PowerShell** (or any shell where the drive letter is upper-case, `E:\`).
-From Git Bash the path starts with `e:` and Vitest reports "failed to find the current suite".
-
-The system tests create throwaway `sys-*@example.com` and `e2e-*@example.com` accounts and delete everything
-they made at the end, even after a failure. They need deployed rules, `api/serviceAccount.json` and the LiveKit
-keys in `api/.env` (test_05 and test_06 also need `GEMINI_API_KEY`). Six parts, about 30 minutes in all (most of it
-network round trips to Firebase, and building the app):
-
-- `test_01`: onboarding, 2FA, credentials, admin review, profile and hours, booking, suspension (`scripts/e2e_check.py`).
-- `test_02`: a real LiveKit call with two participants (synthetic camera and microphone), attendance from LiveKit,
-  intruders removed, ending closes the room, rating; encrypted notes, finalize, addenda, follow-ups carried over;
-  signed webhooks; the no-show clock; journals and shares under the Firestore rules (create, revoke, re-share,
-  delete); templates; another therapist walled off; suspension.
-- `test_03`: the portal in Microsoft Edge (Playwright): sign in with the authenticator code, accept a request,
-  hold the video call with the browser's fake camera, write notes during the call, end it, read the shared journal,
-  find the note by search. Needs `pip install playwright` (it uses the Edge you already have) and Node.js.
-  It builds the portal into a temp folder, so a dev server you have open isn't touched.
-  Set `EMPATHOS_HEADED=1` to watch it, or `EMPATHOS_SHOTS=<folder>` to keep its screenshots.
-- `test_04`: the Android app on the plugged-in tablet (or the `Pixel_4` emulator, started headless, when nothing is
-  plugged in). The app signs up through its screens, finds the therapist, books, gets the confirmation banner when
-  the test accepts, passes the pre-call check, waits in the waiting room, sees the therapist's video (the test joins
-  as a LiveKit participant), and rates the session after the test ends it. Needs Flutter (on PATH, or
-  `FLUTTER_ROOT=E:\flutter`) and adb. Keep the tablet unlocked. The first run builds the app (several minutes).
-  Set `EMPATHOS_APP_LOG=1` to see the app's output.
-- `test_05`: the journal on the tablet. The app accepts the privacy notice, writes an entry shared with the test
-  therapist, who reads it with Gemini's topics; the test turns the tablet's Wi-Fi and mobile data off over adb, the
-  app writes three entries, and after the network comes back each appears exactly once; then stop sharing (the
-  therapist gets 404), share again and delete. The tablet's network is put back as it was, even after a failure.
-  Run it with `PYTHONIOENCODING=utf-8` if you send its output to a file.
-- `test_06`: a spoken journal entry on the tablet, with the real speech engine. A test can't talk, so a recording
-  (`tests/system/data/spoken_entry.wav`, made with Windows' built-in voice) plays through the microphone's path in
-  real time. The test grants the microphone over adb and pushes the recording; the app shows the words, the client
-  fixes one and saves; the test checks the entry is text with `source: 'voice'`, gets Gemini's topics, and that no
-  audio file is left in the app's storage. It prints how long the first words took.
-
-### Video calls on your machine
-
-The room works with no extra setup: attendance is read from LiveKit by polling (the room page, End session and the
-ticker). For instant updates, add a LiveKit webhook (LiveKit Cloud > Settings > Webhooks) pointing at
-`https://<public URL>/webhooks/livekit`. Locally that needs a tunnel, for example
-`cloudflared tunnel --url http://localhost:8000`. Webhooks are signed with your LiveKit key; unsigned ones are refused.
-
-### Testing appointments without the Android app (portal side)
-
-`api/scripts/sim_client.py` creates test clients (`sim-<name>@example.com`) and books real slots through the API,
-exactly as the app will. Journals and shares are written to Firestore as the client, so the security rules apply
-just as they will for the Android app. Your therapist account must be Verified with a published profile.
-
-```bash
-cd api
-.venv\Scripts\python -m scripts.sim_client book --therapist you@example.com --client "Sara M." --count 2 --note "Exam stress"
-.venv\Scripts\python -m scripts.sim_client list --therapist you@example.com
-.venv\Scripts\python -m scripts.sim_client reschedule --appointment <id>
-.venv\Scripts\python -m scripts.sim_client cancel --appointment <id>
-.venv\Scripts\python -m scripts.sim_client history --therapist you@example.com --client "Sara M." --count 5
-
-# try the session room now: a time starting in 5 minutes, booked; accept it in the portal, then
-.venv\Scripts\python -m scripts.sim_client book --therapist you@example.com --client "Sara M." --in 5
-.venv\Scripts\python -m scripts.sim_client join --appointment <id>     # joins as the client (test camera + mic)
-
-# shared records
-.venv\Scripts\python -m scripts.sim_client journal --client "Sara M." --title "After the mock exam" --text "I thought it would go worse." --stressor Exams --event "Mock exam" --share-with you@example.com
-.venv\Scripts\python -m scripts.sim_client share --client "Sara M." --therapist you@example.com --trends
-.venv\Scripts\python -m scripts.sim_client revoke --client "Sara M." --therapist you@example.com --journal <id>
-
-.venv\Scripts\python -m scripts.sim_client cleanup     # removes every sim client, their bookings and shares
-```
-
-`history` adds past completed sessions (marked `simulated: true`) so the dashboard chart has data.
-`--stressor` and `--event` write topics directly (shown as "Topics in this entry"); entries written in the app get
-theirs from Gemini.
-
-## How sign-in works
-
-Password sign-in (Firebase Auth) → email verified → 6-digit authenticator code checked by the backend (`pyotp`)
-→ backend returns a Firebase custom token that adds `mfa: true` to the session → Firestore rules and the API
-require that claim for therapists and admins. Backup codes (10, single use) replace SMS.
-
-## Build status (portal)
-
-| Milestone | Status |
-| --- | --- |
-| M0 Foundations: shell, routing guards, API skeleton, rules | Done |
-| M1 Therapist onboarding: join, email verification, 2FA, credentials, status | Done |
-| M2 Admin console: queue, case review with evidence, decisions, suspend/restore, audit log | Done |
-| M3 Profile and availability: public profile, weekly hours → 28-day slots, time off, publish | Done |
-| M4 Appointments and dashboard: booking API, requests, accept/reject/cancel, in-person close-out, ticker, dashboard | Done |
-| M5 Video sessions (LiveKit): pre-call check, join window, two-person room, attendance from LiveKit, end session, no-shows | Done |
-| M6 Notebook: notebooks list and search, encrypted pages (TipTap), autosave, finalize and addenda, follow-ups, pinned summary, templates | Done |
-| M7 Shared records: clients, shared journals (read-only), demo trends, recent shares on the dashboard | Done |
-
-Trends use demo data and say so ("Demo data", "AI-generated estimate, not a diagnosis") until the
-Android app's analysis exists. Guidance is a later milestone.
-
-## Build status (Android app)
-
-| Part | Status |
-| --- | --- |
-| Sign up and sign in (role `user`; therapist and admin emails sent to the portal), password reset | Done |
-| M10.1 Find a therapist: verified and published only, badge, search, concern chips, next open time | Done |
-| A14 Therapist profile and M10.2 booking: week strip, live slots, video or in person, note, reschedule | Done |
-| M10.3 My appointments and A15 details: Upcoming and Past, Join window, change or cancel until the start | Done |
-| A17 pre-call check, A18 waiting room, M17 video call (LiveKit), A19 rating | Done |
-| In-app notifications: bell, list, banner when one arrives | Done (push later) |
-| Home: next appointment, Find a therapist, My appointments and Journal tiles | Done |
-| A10 Journal: privacy notice, list, search, write, edit, delete, offline with "Waiting to upload" | Done |
-| Journal topics from Gemini (stressors and events), "Based on an earlier version" after edits | Done |
-| A16 Sharing: share switch per entry, Sharing screen, stop and share again; A12 Journal insights | Done |
-| Voice journal entries: speech to text on the device (sherpa-onnx), check and fix, then save | Done |
-| Companion, Safety Hub, Wellness Hub, guidance | Later |
+> EmpathOS supports care by qualified professionals. It does not replace it. In an emergency in Pakistan, call
+> Rescue 1122 or Police 15.
