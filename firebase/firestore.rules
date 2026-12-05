@@ -45,16 +45,23 @@ service cloud.firestore {
         allow read: if owner(uid);
         allow write: if owner(uid) && !(col in ['sessions', 'insightCards', 'journals']);
       }
-      // Journal entries (section 3.9). The app writes them directly, so saves work
-      // offline; the id is made on the phone (clientId), so retries never duplicate.
-      // Written ('text') or spoken ('voice': turned into text on the phone, then
-      // checked by the client; no audio is ever stored). The source can't change
-      // later. Topics are written by the backend (Gemini) only; the app may only
-      // ask for a fresh analysis ('pending').
+      // Journal entries (Journal spec). The app writes them directly, so saves
+      // work offline; the id is made on the phone (clientId), so retries never
+      // duplicate. 'text' is the plain text (list markers included); 'body' the
+      // formatted version (bold, colours, lists, prompts) when there is any.
+      // Written or spoken ('voice': turned into text on the phone; no audio is
+      // ever stored); the source can't change later. Up to 5 photos: a small
+      // thumbnail on the entry, the photo itself in photos/{pid}. Topics are
+      // written by the backend (Gemini) only; the app may only ask for a fresh
+      // analysis ('pending'). A bookmark alone is not an edit.
       match /journals/{jid} {
         function validEntry(d) {
           return d.get('text', '') is string && d.get('text', '').size() <= 20000
             && d.get('title', '') is string && d.get('title', '').size() <= 120
+            && (d.get('body', null) == null
+                || (d.get('body', null) is string && d.get('body', '').size() <= 200000))
+            && d.get('bookmarked', false) is bool
+            && d.get('photos', []) is list && d.get('photos', []).size() <= 5
             && d.get('source', 'text') in ['text', 'voice']
             && d.get('clientId', jid) == jid
             && d.get('createdAt', request.time) is timestamp
@@ -64,13 +71,25 @@ service cloud.firestore {
         allow delete: if owner(uid);
         allow create: if owner(uid) && validEntry(request.resource.data)
           && request.resource.data.keys().hasOnly(
-               ['title', 'text', 'source', 'clientId', 'createdAt', 'editedAt', 'version', 'analysisStatus'])
+               ['title', 'text', 'body', 'source', 'clientId', 'createdAt', 'editedAt', 'version',
+                'analysisStatus', 'bookmarked', 'photos'])
           && request.resource.data.get('analysisStatus', 'pending') == 'pending';
         allow update: if owner(uid) && validEntry(request.resource.data)
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['title', 'text', 'editedAt', 'version', 'analysisStatus'])
-          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['analysisStatus'])
-              || request.resource.data.analysisStatus == 'pending');
+          && (onlyChanges(['bookmarked'])
+              || (onlyChanges(['title', 'text', 'body', 'photos', 'editedAt', 'version', 'analysisStatus'])
+                  && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['analysisStatus'])
+                      || request.resource.data.analysisStatus == 'pending')));
+
+        // A photo, compressed on the phone (at most 1600 px, about 850 KB).
+        match /photos/{pid} {
+          allow read, delete: if owner(uid);
+          allow create: if owner(uid)
+            && request.resource.data.keys().hasOnly(['data', 'createdAt'])
+            && request.resource.data.data is bytes
+            && request.resource.data.data.size() <= 900 * 1024
+            && request.resource.data.createdAt is timestamp;
+          allow update: if false;
+        }
       }
       match /sessions/{sid}/states/{t} { allow read: if owner(uid); allow write: if false; }
       match /sessions/{sid}/turns/{n} { allow read, write: if false; }

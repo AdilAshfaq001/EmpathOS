@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../features/journal/rich/rich_doc.dart';
 
 /// Firestore Timestamps, DateTimes and ISO strings (from the API) as local time.
 DateTime? asDate(Object? v) {
@@ -333,7 +337,31 @@ class JournalTopics {
   bool get isEmpty => stressors.isEmpty && events.isEmpty;
 }
 
-/// A journal entry (users/{uid}/journals/{jid}, section 3.9). The id is made on
+/// A photo on a journal entry: a small thumbnail kept on the entry (for the
+/// list), the photo itself in users/{uid}/journals/{jid}/photos/{id}.
+class JournalPhotoRef {
+  const JournalPhotoRef({required this.id, this.thumb, this.width = 0, this.height = 0});
+
+  final String id;
+  final Uint8List? thumb;
+  final int width;
+  final int height;
+
+  static JournalPhotoRef? fromMap(Object? v) {
+    if (v is! Map || v['id'] is! String) return null;
+    final t = v['thumb'];
+    return JournalPhotoRef(
+      id: v['id'] as String,
+      thumb: t is Blob ? t.bytes : (t is Uint8List ? t : null),
+      width: _int(v['w']) ?? 0,
+      height: _int(v['h']) ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {'id': id, 'thumb': thumb == null ? null : Blob(thumb!), 'w': width, 'h': height};
+}
+
+/// A journal entry (users/{uid}/journals/{jid}, Journal spec). The id is made on
 /// the phone, so an entry saved offline uploads once however often it's retried.
 class JournalEntry {
   const JournalEntry({
@@ -341,17 +369,25 @@ class JournalEntry {
     required this.text,
     required this.createdAt,
     this.title = '',
+    this.body,
     this.editedAt,
     this.version = 1,
     this.analysisStatus = '',
     this.topics,
     this.pendingUpload = false,
     this.source = 'text',
+    this.bookmarked = false,
+    this.photos = const [],
   });
 
   final String id;
   final String title;
+
+  /// Plain text, with list markers: for search, word counts and topics.
   final String text;
+
+  /// The formatted text (null for an entry with no formatting).
+  final RichDoc? body;
   final DateTime createdAt;
   final DateTime? editedAt;
   final int version;
@@ -362,16 +398,24 @@ class JournalEntry {
   final String source;
   bool get spoken => source == 'voice';
 
+  final bool bookmarked;
+
+  /// Up to [maxPhotos], in the order they were added.
+  final List<JournalPhotoRef> photos;
+  bool get hasPhotos => photos.isNotEmpty;
+
   /// Saved on this phone, not yet on the server (written offline).
   final bool pendingUpload;
 
   static const maxTitle = 120;
   static const maxText = 20000;
+  static const maxPhotos = 5;
 
   static JournalEntry fromMap(String id, Map<String, dynamic> d, {bool pendingUpload = false}) => JournalEntry(
         id: id,
         title: _str(d['title']),
         text: d['text'] is String ? d['text'] as String : '',
+        body: RichDoc.decode(d['body']),
         createdAt: asDate(d['createdAt']) ?? DateTime.now(),
         editedAt: asDate(d['editedAt']),
         version: _int(d['version']) ?? 1,
@@ -379,17 +423,31 @@ class JournalEntry {
         topics: JournalTopics.fromMap(d['topics']),
         pendingUpload: pendingUpload,
         source: d['source'] == 'voice' ? 'voice' : 'text',
+        bookmarked: d['bookmarked'] == true,
+        photos: [
+          for (final p in (d['photos'] is List ? d['photos'] as List : const []))
+            ?JournalPhotoRef.fromMap(p),
+        ],
       );
 
-  /// The title, or the first words (as the therapist portal shows it).
+  /// The formatted text, or the plain text as paragraphs and lists.
+  RichDoc get doc => body ?? RichDoc.plain(text);
+
+  /// The title, or the first words.
   String get displayTitle {
     if (title.isNotEmpty) return title;
-    final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    if (words.isEmpty) return 'Untitled entry';
+    final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty && w != '•' && w != '–').toList();
+    if (words.isEmpty) return hasPhotos ? 'Photos' : 'Untitled entry';
     return words.take(6).join(' ') + (words.length > 6 ? '…' : '');
   }
 
-  String get excerpt => text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(' ');
+  String get excerpt => text
+      .split('\n')
+      .map((l) => l.substring(lineKind(l).$2).trim())
+      .where((l) => l.isNotEmpty)
+      .join(' ');
+
+  int get words => countWords('$title\n$text');
 
   /// Topics made from the text as it is now.
   bool get topicsCurrent => topics != null && topics!.version == version;
@@ -402,6 +460,33 @@ class JournalEntry {
   bool matches(String query) {
     final q = query.trim().toLowerCase();
     return q.isEmpty || title.toLowerCase().contains(q) || text.toLowerCase().contains(q);
+  }
+}
+
+/// The journal lock (users/{uid}/private/journalLock): a 4–6 digit PIN, kept
+/// only as a salted PBKDF2 hash. A lock that was reset by email has no hash
+/// and `resetAt` set, so the app can say so once.
+class JournalLock {
+  const JournalLock({this.salt, this.hash, this.iterations = 0, this.digits = 0, this.resetAt});
+
+  final String? salt;
+  final String? hash;
+  final int iterations;
+  final int digits;
+  final DateTime? resetAt;
+
+  bool get on => hash != null && salt != null && iterations > 0;
+  bool get wasReset => !on && resetAt != null;
+
+  static JournalLock? fromMap(Map<String, dynamic>? d) {
+    if (d == null) return null;
+    return JournalLock(
+      salt: d['salt'] is String ? d['salt'] as String : null,
+      hash: d['hash'] is String ? d['hash'] as String : null,
+      iterations: _int(d['iterations']) ?? 0,
+      digits: _int(d['digits']) ?? 0,
+      resetAt: asDate(d['resetAt']),
+    );
   }
 }
 

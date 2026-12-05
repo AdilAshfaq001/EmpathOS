@@ -15,9 +15,9 @@ comes in a later phase.
 </p>
 <p>
   <img src="docs/screenshots/app-home.png" alt="App home screen" width="24%">
-  <img src="docs/screenshots/app-journal-topics.png" alt="Journal entry with topics found by Gemini" width="24%">
-  <img src="docs/screenshots/app-voice-live.png" alt="Speaking a journal entry, words appearing live" width="24%">
-  <img src="docs/screenshots/app-voice-check.png" alt="Checking the spoken text before saving" width="24%">
+  <img src="docs/screenshots/app-journal.png" alt="Journal entries with photos, a bookmark and a shared entry" width="24%">
+  <img src="docs/screenshots/app-journal-prompts.png" alt="Writing prompts from Gemini in the entry editor" width="24%">
+  <img src="docs/screenshots/app-journal-insights.png" alt="Journal insights: streaks, words and weekly topics" width="24%">
 </p>
 
 ## Features
@@ -30,9 +30,12 @@ comes in a later phase.
   Emergency numbers are one tap away during a call.
 - **Journal:**
   - write, edit and delete entries, also offline (entries upload by themselves later, exactly once);
-  - Gemini finds the stressors and events in each entry;
+  - formatting (bold, italic, underline, strikethrough, 11 colours, bullet, dash and numbered lists) and up to 5 photos;
+  - **Generate prompt:** Gemini suggests questions about what you wrote or photographed;
+  - bookmarks, search with filters, and Select mode to delete, export or share several entries;
   - share any entry with a therapist who accepted you, and stop sharing at any time;
-  - weekly journal insights.
+  - Insights: entries this year, streaks, words written, this week's topics and what seemed to help;
+  - lock the journal with a PIN (reset by an emailed link), and export entries as PDFs.
 - **Speak a journal entry:** speech is turned into text **on the phone** while you talk (sherpa-onnx). The audio is
   never saved or uploaded, and you check and fix the text before anything is saved.
 - **In-app notifications** for booking changes.
@@ -77,7 +80,7 @@ flowchart LR
   app & portal -->|sign-in| auth["Firebase Auth"]
   api --> lk["LiveKit Cloud<br/>(video)"]
   app & portal <-->|WebRTC| lk
-  api --> gem["Google Gemini<br/>(journal topics)"]
+  api --> gem["Google Gemini<br/>(journal topics and prompts)"]
 ```
 
 | Part | Folder | Technology |
@@ -133,16 +136,16 @@ The Firebase settings in this repository point to the project's own Firebase pro
 
 | Suite | Tests |
 |---|---|
-| Backend unit tests (in-memory fakes for Firestore, Auth, LiveKit and Gemini) | 129 passing |
-| Portal unit tests (Vitest + Testing Library) | 92 passing |
-| App unit and widget tests (`flutter test`) | 169 passing |
+| Backend unit tests (in-memory fakes for Firestore, Auth, LiveKit and Gemini) | 138 passing |
+| Portal unit tests (Vitest + Testing Library) | 93 passing |
+| App unit and widget tests (`flutter test`) | 202 passing |
 | Live system tests: the real Firebase project, LiveKit and Gemini, the portal in Microsoft Edge (Playwright), and the app on a real Android tablet | 6 suites |
 
 The live system tests cover the whole path:
 - a therapist joins, is verified and publishes;
 - a client books from the app;
 - both hold a real video call while the therapist writes notes;
-- journals are written offline and upload once, shared and unshared;
+- journals with formatting and photos are written offline and upload once, shared and unshared, exported and locked;
 - a spoken entry is turned into text on the device.
 
 See [DEVELOPMENT.md](DEVELOPMENT.md#tests).
@@ -155,7 +158,7 @@ See [DEVELOPMENT.md](DEVELOPMENT.md#tests).
 | Booking, appointments, notifications (in-app) | Done |
 | Video sessions (LiveKit) with attendance and no-shows | Done |
 | Encrypted notebook, templates, follow-ups | Done |
-| Journal: offline, Gemini topics, sharing, insights, voice entries | Done |
+| Journal: formatting, photos, prompts, offline, sharing, insights, PIN lock, PDF export, voice | Done |
 | AI companion (avatar, voice conversation, memory, emotion detection) | Planned |
 | Therapist guidance for the companion, Wellness Hub, full Safety Hub, push notifications | Planned |
 

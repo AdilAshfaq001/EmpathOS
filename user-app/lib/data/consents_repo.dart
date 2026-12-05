@@ -15,10 +15,15 @@ abstract class ConsentsRepository {
   /// Records it on the phone at once; it uploads when there's a connection.
   Future<void> acceptJournalNotice(String uid);
 
-  /// Whether the client has read the notice about speaking an entry (FR2.9:
-  /// consent per kind of capture), live and offline.
-  Stream<bool> watchVoiceNotice(String uid);
-  Future<void> acceptVoiceNotice(String uid);
+  /// Whether the client accepted the one-time Generate prompt notice (the
+  /// entry's title, text and photos go to Gemini), live and offline.
+  Stream<bool> watchPromptsNotice(String uid);
+  Future<void> acceptPromptsNotice(String uid);
+
+  /// Whether the client has spoken an entry before (then the speech model is
+  /// loaded as soon as the editor opens).
+  Stream<bool> watchUsedVoice(String uid);
+  Future<void> markUsedVoice(String uid);
 }
 
 /// users/{uid}/consents/{type} (section 6); the notice is accepted once per
@@ -65,17 +70,32 @@ class FirestoreConsentsRepository implements ConsentsRepository {
   @override
   Future<void> acceptJournalNotice(String uid) => _accept(_journal(uid), 'journal', journalNoticeVersion);
 
-  static const voiceNoticeVersion = 1;
+  static const promptsNoticeVersion = 1;
 
-  DocumentReference<Map<String, dynamic>> _voice(String uid) => _db.doc('users/$uid/consents/journalVoice');
+  DocumentReference<Map<String, dynamic>> _prompts(String uid) => _db.doc('users/$uid/consents/journalPrompts');
 
   @override
-  Stream<bool> watchVoiceNotice(String uid) => _voice(uid)
+  Stream<bool> watchPromptsNotice(String uid) => _prompts(uid)
       .snapshots()
       .map((d) => d.exists && d.data()?['granted'] == true && d.data()?['revokedAt'] == null);
 
   @override
-  Future<void> acceptVoiceNotice(String uid) => _accept(_voice(uid), 'journalVoice', voiceNoticeVersion);
+  Future<void> acceptPromptsNotice(String uid) => _accept(_prompts(uid), 'journalPrompts', promptsNoticeVersion);
+
+  DocumentReference<Map<String, dynamic>> _prefs(String uid) => _db.doc('users/$uid/private/journalPrefs');
+
+  @override
+  Stream<bool> watchUsedVoice(String uid) => _prefs(uid).snapshots().map((d) => d.data()?['usedVoice'] == true);
+
+  @override
+  Future<void> markUsedVoice(String uid) {
+    unawaited(
+      _prefs(uid)
+          .set({'usedVoice': true}, SetOptions(merge: true))
+          .catchError((Object e) => debugPrint('journal prefs upload failed: $e')),
+    );
+    return Future.value();
+  }
 
   /// Written to the phone's store straight away; uploads by itself.
   Future<void> _accept(DocumentReference<Map<String, dynamic>> ref, String type, int version) {

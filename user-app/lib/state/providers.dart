@@ -7,7 +7,10 @@ import '../data/api.dart';
 import '../data/appointments_repo.dart';
 import '../data/auth_repo.dart';
 import '../data/consents_repo.dart';
+import '../data/journal_files.dart';
+import '../data/journal_lock_repo.dart';
 import '../data/journal_repo.dart';
+import '../data/photo_picker.dart';
 import '../data/models.dart';
 import '../data/notifications_repo.dart';
 import '../data/therapists_repo.dart';
@@ -41,6 +44,11 @@ final consentsRepoProvider = Provider<ConsentsRepository>(
 final journalRepoProvider = Provider<JournalRepository>(
   (ref) => FirestoreJournalRepository(ref.watch(firestoreProvider), ref.watch(apiProvider)),
 );
+final journalLockRepoProvider = Provider<JournalLockRepository>(
+  (ref) => FirestoreJournalLockRepository(ref.watch(firestoreProvider), ref.watch(firebaseAuthProvider)),
+);
+final photoPickerProvider = Provider<PhotoPicker>((ref) => ImagePickerPhotoPicker());
+final journalFilesProvider = Provider<JournalFiles>((ref) => DeviceJournalFiles());
 final notificationsRepoProvider = Provider<NotificationsRepository>(
   (ref) => FirestoreNotificationsRepository(ref.watch(firestoreProvider)),
 );
@@ -54,7 +62,7 @@ final callSessionFactoryProvider = Provider<CallSessionFactory>((ref) {
 
 /// Speech to text for spoken journal entries, on the phone. One for the app's
 /// lifetime: loading the models takes a while on a slow phone, so they're
-/// loaded once (and warmed up when the journal opens).
+/// loaded once (and warmed up when the editor opens, for people who speak).
 final speechEngineProvider = Provider<SpeechEngine>((ref) {
   final engine = SherpaSpeechEngine();
   ref.onDispose(engine.dispose);
@@ -169,11 +177,30 @@ final journalNoticeProvider = StreamProvider<bool>((ref) {
   return ref.watch(consentsRepoProvider).watchJournalNotice(uid);
 });
 
-final voiceNoticeProvider = StreamProvider<bool>((ref) {
+/// The one-time Generate prompt notice was accepted.
+final promptsNoticeProvider = StreamProvider<bool>((ref) {
   final uid = ref.watch(clientUidProvider);
   if (uid == null) return Stream.value(false);
-  return ref.watch(consentsRepoProvider).watchVoiceNotice(uid);
+  return ref.watch(consentsRepoProvider).watchPromptsNotice(uid);
 });
+
+/// The client has spoken an entry before.
+final usedVoiceProvider = StreamProvider<bool>((ref) {
+  final uid = ref.watch(clientUidProvider);
+  if (uid == null) return Stream.value(false);
+  return ref.watch(consentsRepoProvider).watchUsedVoice(uid);
+});
+
+/// The journal lock (null or off: no PIN).
+final journalLockProvider = StreamProvider<JournalLock?>((ref) {
+  final uid = ref.watch(clientUidProvider);
+  if (uid == null) return Stream.value(null);
+  return ref.watch(journalLockRepoProvider).watch(uid);
+});
+
+/// The PIN was entered since the journal was opened. Leaving the journal
+/// locks it again (the router clears this), so the PIN is asked on every open.
+final journalUnlockedProvider = StateProvider<bool>((ref) => false);
 
 /// Therapists the client can share entries with: those who accepted them at
 /// least once (the same rule the portal uses for "my clients"), latest first.

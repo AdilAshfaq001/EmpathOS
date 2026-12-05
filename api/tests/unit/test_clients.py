@@ -72,6 +72,25 @@ def test_shared_entry_readable_unshared_not(world, setup):
     assert world.api.get(f"/clients/{uid}/journals/j3", headers=world.h(ttok)).status_code == 404
 
 
+def test_shared_entry_has_its_formatting_and_photos(world, setup):
+    tid, ttok, uid, utok, aid, nid = setup
+    body = '{"v":1,"b":[{"k":"p","r":[["Bold",1,null]]}]}'
+    world.db.document(f"users/{uid}/journals/j1").update(
+        {"body": body, "photos": [{"id": "p1", "thumb": b"t", "w": 400, "h": 300}]})
+    world.db.document(f"users/{uid}/journals/j1/photos/p1").set({"data": b"JPEG-full", "createdAt": world.now()})
+    world.db.document(f"users/{uid}/journals/j3/photos/p9").set({"data": b"private", "createdAt": world.now()})
+    j = world.api.get(f"/clients/{uid}/journals/j1", headers=world.h(ttok)).json()
+    assert j["body"] == body and j["photos"] == [{"id": "p1", "w": 400, "h": 300}]
+    r = world.api.get(f"/clients/{uid}/journals/j1/photos/p1", headers=world.h(ttok))
+    assert r.status_code == 200 and r.content == b"JPEG-full" and r.headers["content-type"] == "image/jpeg"
+    assert world.api.get(f"/clients/{uid}/journals/j1/photos/p9", headers=world.h(ttok)).status_code == 404
+    assert world.api.get(f"/clients/{uid}/journals/j3/photos/p9", headers=world.h(ttok)).status_code == 404
+    world.db.document(f"shares/{share_id(uid, tid, 'journal', 'j1')}").update({"revokedAt": world.now()})
+    assert world.api.get(f"/clients/{uid}/journals/j1/photos/p1", headers=world.h(ttok)).status_code == 404
+    other_tid, other_tok = world.therapist("Dr. Other")
+    assert world.api.get(f"/clients/{uid}/journals/j1/photos/p1", headers=world.h(other_tok)).status_code == 404
+
+
 def test_revoked_and_deleted_items_disappear_everywhere(world, setup):
     tid, ttok, uid, utok, aid, nid = setup
     world.db.document(f"shares/{share_id(uid, tid, 'journal', 'j1')}").update({"revokedAt": world.now()})

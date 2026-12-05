@@ -34,6 +34,12 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    lint {
+        // The release-only lint check crashes ("getProperty(...) must not be null"): its bundled
+        // Kotlin 2.2 can't read the plugins' Kotlin 2.4 metadata. The app itself builds fine.
+        checkReleaseBuilds = false
+    }
 }
 
 kotlin {

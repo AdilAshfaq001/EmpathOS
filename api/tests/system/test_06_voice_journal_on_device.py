@@ -101,8 +101,9 @@ def test_spoken_entry_on_device(live, device, backend):
         jid, e = snaps[0].id, snaps[0].to_dict()
         assert e["clientId"] == jid and e["version"] == 1, e
         assert "with Hira" in e["text"] and "my friend" not in e["text"], e["text"]
-        assert set(e) <= {"title", "text", "source", "clientId", "createdAt", "editedAt", "version",
-                          "analysisStatus", "topics", "analysisAttempts"}, e  # no audio, no extra fields
+        assert set(e) <= {"title", "text", "body", "source", "clientId", "createdAt", "editedAt", "version",
+                          "analysisStatus", "topics", "analysisAttempts", "bookmarked", "photos"}, e  # no audio
+        assert e["photos"] == [] and e["body"] is None, e
 
         # ---- Gemini finds its topics like any entry (ask again if it was busy, as the sweep would)
         def analysed():

@@ -221,61 +221,92 @@ Tested on a Samsung Galaxy Tab (Android 14), with the `Pixel_4` emulator as a fa
 - They cover requests, accept, reject, changes, cancellations, expired requests and reminders.
 - Push notifications come later.
 
-### 4.5 Journal (section 3.9)
-- **Privacy notice, shown once** before the first entry.
-  - It says where entries are stored and that Gemini reads them to find topics.
-  - It says only the client can read them unless they share one, and that any entry can be deleted.
-  - It links to the Safety Hub numbers.
-  - Accepting it is saved as a consent record (FR2.9).
-- **Journal list:**
-  - a **Write** button and a **Speak** button;
-  - entries grouped by This week and then by month;
-  - each card shows the date and time, the title (or its first words) and a 2-line preview; spoken entries have a
-    small mic icon;
-  - tags: **"Shared with Dr. …"** and **"Waiting to upload"** (saved on the phone, not uploaded yet);
-  - Search, Insights and Sharing in the top bar.
-- **Writing an entry:**
-  - an optional title (120 characters) and the text (up to 20,000 characters);
-  - **Done** saves. That's 2 taps from the list, and the save is instant because it goes to the phone first.
-  - Leaving with unsaved changes asks "Discard changes?".
-- **Speaking an entry** (FR7.2–7.4):
+### 4.5 Journal (Journal Module Spec, `files/Journal/`)
+The journal follows the Journal Module Spec and its mockups. Inside the journal it has its own look from the
+mockups: a warm paper background, white cards, Nunito type, a steel-blue accent and an orange bookmark colour.
+
+- **Privacy notice, shown once** before the journal opens.
+  - It says where entries and photos are stored, that Gemini reads them to find topics and writing prompts, that only
+    the client can read them unless they share one, that any entry can be deleted, and that the journal can be locked
+    with a PIN.
+  - It links to the Safety Hub numbers. Accepting it is saved as a consent record (FR2.9).
+- **Home screen:**
+  - entries newest first, grouped as This week and then by month;
+  - each card shows the date and time, the title and a 2-line excerpt (an untitled entry shows its words instead),
+    up to 3 photo thumbnails, a bookmark mark, a **"Shared with therapist"** pill and an upload mark while it is
+    saved only on the phone;
+  - top bar: Back, **Journal**, Search and the three-dot menu (**Insights**, **Lock Journal**, **Export**,
+    **Select Entries**); a **+** button opens Create Entry;
+  - **tap** an entry to read it; **long-press** for Edit, Add/Remove Bookmark, Share/Unshare with Therapist and Delete.
+- **Reading an entry:** date and time ("Edited …" when edited), title, the formatted text, the photos (tap for full
+  screen, swipe between them), and whether it's shared. The top bar has Bookmark, Edit and More (share, export,
+  delete).
+- **Search:** words in titles and entries, plus **Bookmarked**, **Photos** and **Shared with Therapist** filters. An
+  entry must match every filter that's on and the words; a line says how many match.
+- **Select mode:** tick entries, then **Delete**, **Export** or the adaptive **Share** button:
+  - none shared: "Share N entries with Dr. …";
+  - all shared: the button becomes **Unshare**;
+  - some shared: a sheet lists each entry as "Will be shared" or "Already shared", with **Share N entries** and
+    **Unshare all N instead**;
+  - no therapist yet: the button is greyed, with "Connect with a therapist to share entries".
+  - After acting, Select mode ends and a message says what happened; cancelling keeps the selection.
+- **Create and edit an entry:**
+  - top bar: Back, **Aa** and **Save**; an optional title (120 characters) and the text (up to 20,000 characters);
+  - **Aa** opens the format panel: **B, I, U, S**, 11 font colours, and **Bullets, Dashes, Numbered** lists (Enter
+    continues a list, Enter on an empty item ends it; numbers renumber themselves);
+  - the formatting is stored as `body` (blocks of styled runs) only when there is any; `text` stays plain, so
+    search, word counts, topics and older readers work as before;
+  - toolbar: **Generate prompt**, **Add pictures** (gallery), **Camera** and **Voice entry**;
+  - **photos:** up to 5, shown in a strip under the text; each is compressed on the phone (at most 1600 px and about
+    850 KB, orientation fixed) with a 220 px thumbnail;
+  - **Share to Therapist** toggle at the bottom (greyed with a hint when there is no therapist yet);
+  - Save is instant (the phone's store first). Leaving with changes asks "Discard changes?".
+- **Generate prompt** (Gemini):
+  - the first time, a notice explains that the title, text and photos are sent to Gemini (**Not now** / **Accept**,
+    saved as its own consent record);
+  - an empty entry: "No writing prompt yet. To get personalized prompts, start writing or add a photo.";
+  - Gemini suggests 2 or 3 short questions about what was written or shown; tapping one adds it to the entry as a
+    styled prompt line, with the cursor under it;
+  - nothing to go on: "Couldn't generate a prompt. Write more content or add a photo."; offline, it says so.
+- **Voice entry** (FR7.2–7.4): a panel in the editor.
   - **The speech becomes text on the tablet itself** (sherpa-onnx, open source), while the client talks. The audio is
-    never saved and never uploaded; only the text is kept, and only once the client saves it.
-  - A one-time notice explains this before the first use ("Before you speak"); accepting it is saved as its own
-    consent record (FR2.9, consent per kind of capture). Then Android asks for the microphone.
-  - **Recording screen:** "Listening" with a timer (up to 10 minutes), the words appearing live (finished sentences
-    with punctuation and capitals; the sentence still being spoken in grey), **Pause/Resume** and **Done speaking**.
-    Leaving asks "Discard what you said?"; leaving the app pauses it.
-  - **Done speaking opens the editor with the text**, with the notice "Check what we heard and fix anything that came
-    out wrong. Nothing is saved until you tap Done." Sharing, topics and offline saving work as for written entries.
-    The entry is saved with `source: 'voice'`.
-  - **Models:** a streaming English speech model (zipformer, about 70 MB) and a small punctuation and capitals model
-    (7 MB), bundled with the app. Loading them takes about 20 seconds on the test tablet, so they load once per app
-    run, start loading when the journal opens (for people who use voice), and the microphone starts at once anyway:
-    what is said while they load is held in memory and its words appear as soon as they're ready.
-  - When something goes wrong: microphone refused (Open settings / Write instead), nothing heard ("We didn't catch
-    anything", Try again), or the device can't run the models ("Voice isn't available on this device").
-- **Works offline:**
-  - Entries save on the phone and upload by themselves later.
-  - Each entry's id is made on the phone, so a retried upload never creates a duplicate (FR7.8, FR7.9).
-- **Editing:** the entry shows "Edited …". Its old topics are marked "Based on an earlier version" until Gemini reads
-  it again (FR7.6).
-- **Deleting** (after a confirmation) removes the entry and its topics, and stops every share of it, in one write that
-  also works offline (FR7.7).
-- **AI topics** (Gemini):
-  - after an entry uploads, the backend finds its **stressors** (such as "Lack of sleep") and **events** (such as
-    "Mock exam", "Call with Ammi"), shown as chips on the entry;
-  - topics are plain words: no emotions, diagnoses or clinical terms (a filter removes them);
-  - the backend analyses an entry only if the client accepted the privacy notice;
-  - when Gemini is busy, it tries other models in turn; a check every 5 minutes picks up entries saved offline or
-    left waiting.
-- **Sharing** (section 3.13):
-  - a "Share with Dr. …" switch on each entry, for every therapist who has accepted the client;
-  - a **Sharing** screen, "You choose what Dr. … sees", with a checkbox per entry, "Shared since <date>" and
-    **Save choices**;
-  - stopping a share removes the therapist's access at once, and an entry can be shared again later.
-- **Journal insights:** for each week, "You wrote N times", dots for the days written, and "Things you wrote about"
-  (that week's topics). Only the client sees this page.
+    never saved and never uploaded.
+  - "Listening" with a timer (up to 10 minutes), the words appearing live, **Pause/Resume**, and **Add to entry**,
+    which puts the words in at the cursor to check and fix before saving. The entry is saved with
+    `source: 'voice'`.
+  - **Models:** a streaming English model (about 70 MB) and a punctuation model (7 MB), bundled with the app. Loading
+    takes about 20 seconds on the test tablet, so for people who have used voice before they start loading when the
+    editor opens; the microphone starts at once anyway and the words appear once the models are ready.
+  - Microphone refused (Open settings), nothing heard (Try again) and phones that can't run the models are handled.
+- **Insights:** tiles for **Entries this year**, **Current streak**, **Longest streak** (consecutive days with an
+  entry) and **Words written**; a **This week** card with dots for the days written, the things written about (from
+  Gemini's topics) and **"Something that seemed to help"** (one Gemini sentence about the week, with **See entries**);
+  earlier weeks follow. "Only you see these unless you choose to share."
+- **Lock Journal:**
+  - a 4–6 digit PIN, asked every time the journal is opened (leaving the journal locks it again); it covers every
+    journal screen, Insights included;
+  - the PIN is stored only as a salted PBKDF2-SHA256 hash (20,000 rounds) and checked on the phone; 5 wrong tries
+    mean a 30-second wait;
+  - **Change PIN** and **Turn Off Lock** need the current PIN;
+  - **Forgot PIN?** emails a sign-in link (Firebase email-link sign-in). It opens a small page on its own site
+    (`empathos-pin-reset.web.app`) that signs the client in, removes the PIN and signs out. The app then says once:
+    "Your journal PIN was removed."
+  - Shared entries stay readable by the therapist while the journal is locked.
+- **Export:** one folder, `EmpathOS Journal YYYY-MM-DD`, with one PDF per entry (date, title, formatted text,
+  photos), named by title (untitled: `YYYY-MM-DD HH-mm.pdf`; a repeated title gets its date and time). **Save folder
+  to phone** opens Android's folder picker, so the user chooses where it goes (it opens where they saved last time,
+  or in Documents; Android 11 and later don't let apps take the Download folder itself, only folders inside it).
+  Closing the picker saves nothing. No storage permission is needed. **Share…** opens the share sheet.
+- **Works offline:** entries and photos save on the phone and upload by themselves later. Each entry's and photo's id
+  is made on the phone, so a retried upload never creates a duplicate (FR7.8, FR7.9).
+- **Deleting** (after a confirmation) removes the entry, its photos and its topics, and stops every share of it, in
+  one write that also works offline (FR7.7).
+- **AI topics** (Gemini): after an entry uploads, the backend finds its **stressors** and **events** from the text and
+  the photos. They are plain words (a filter removes clinical terms), shown in Insights and to a therapist on shared
+  entries. Gemini is asked only if the client accepted the privacy notice; a check every 5 minutes picks up entries
+  saved offline.
+- **Sharing** (section 3.13): an entry is shared with every therapist who has accepted the client; stopping removes
+  the therapist's access at once. The therapist sees the formatting and the photos.
 
 ### 4.6 Look
 - A calm, light theme (linen background, white cards, harbour-blue accent) with shared components: page layout,
@@ -296,8 +327,10 @@ Tested on a Samsung Galaxy Tab (Android 14), with the `Pixel_4` emulator as a fa
 | `/users/me/init` | gives a new app account its role | App |
 | `/appointments` | book, reschedule, cancel, accept, reject, complete, no-show, join, presence, end, rate | App and portal |
 | `/notebooks` | list, search text, pages, finalize, addenda, versions, summary, follow-ups | Portal |
-| `/clients` | client list, client detail, recent shares, one shared journal entry | Portal |
-| `/journals/{id}/analyze` | asks Gemini for an entry's topics | App |
+| `/clients` | client list, client detail, recent shares, one shared journal entry and its photos | Portal |
+| `/journals/{id}/analyze` | asks Gemini for an entry's topics (text and photos) | App |
+| `/journals/prompts` | Generate prompt: 2–3 questions about the entry being written | App |
+| `/journals/insights/helped` | "Something that seemed to help" for one week (cached) | App |
 | `/webhooks/livekit` | signed attendance events from LiveKit | LiveKit |
 
 ### Scheduled jobs (APScheduler)
@@ -323,10 +356,12 @@ Tested on a Samsung Galaxy Tab (Android 14), with the `Pixel_4` emulator as a fa
 The rules are deployed to project `empathos-b9b6e`. In short:
 - A client reads and writes only their own data.
 - Journal entries are checked field by field:
-  - only text entries;
+  - only the known fields (title, text, formatted body, bookmark, up to 5 photo thumbnails);
   - the id must match `clientId`;
   - lengths are limited;
-  - the app can't write topics or change `createdAt`.
+  - the app can't write topics or change `createdAt`; a bookmark alone isn't counted as an edit.
+- Journal photos (`journals/{id}/photos/{pid}`) are the owner's only, at most 900 KB each, and can't be changed.
+- The journal PIN lock (`private/journalLock`) holds only a salted hash; only its owner can read or change it.
 - A client can create a share only for their own existing entry, and can only stop or restart it.
 - Therapist profiles and slots can be read by anyone, but only the backend writes them.
 - Appointments are readable by their two participants only. Only the backend writes them.
@@ -339,9 +374,9 @@ The rules are deployed to project `empathos-b9b6e`. In short:
 
 | Suite | Tests | What it covers |
 |---|---|---|
-| Backend unit (`api/tests/unit`) | 129 passing | Every route, with in-memory Firestore, Auth, LiveKit and Gemini fakes |
-| Portal unit (Vitest) | 92 passing | Components and pages, with the API mocked |
-| App unit and widget (`flutter test`) | 169 passing | Models, repositories, speech text clean-up, and every booking, call and journal screen |
+| Backend unit (`api/tests/unit`) | 138 passing | Every route, with in-memory Firestore, Auth, LiveKit and Gemini fakes |
+| Portal unit (Vitest) | 93 passing | Components and pages, with the API mocked |
+| App unit and widget (`flutter test`) | 202 passing | Models, repositories, speech text clean-up, and every booking, call and journal screen |
 | Live system tests (`api/tests/system`) | 6 suites | The whole system against the real Firebase project, LiveKit and Gemini |
 
 The live system suites:
@@ -357,10 +392,14 @@ The live system suites:
 4. **test_04:** the Android app on the tablet. It signs up, finds the therapist, books, gets the confirmation, passes
    the pre-call check and the waiting room, holds the video call, and rates the session.
 5. **test_05:** the journal on the tablet:
-   - privacy notice, then writing and sharing an entry;
-   - Gemini topics, which the therapist reads;
+   - privacy notice, then a formatted entry (a bold bulleted line) with two photos and a Gemini writing prompt,
+     shared with the therapist, who reads the formatting and the photos;
+   - Gemini topics (from the text and photos), shown in Insights;
    - **three entries written with Wi-Fi off, each uploading exactly once**;
-   - stop sharing (the therapist loses access), share again, delete.
+   - bookmark and search; stop sharing (the therapist loses access, photos too); share two entries from Select mode;
+   - export: the test chooses a folder in Android's folder picker (through uiautomator), then checks one PDF per entry there;
+   - lock with a PIN (stored only as a hash); the Forgot PIN link opened in a real browser removes it, and the app
+     says so; delete (the photos go too).
 6. **test_06:** a spoken entry on the tablet, with the real speech engine. A recording plays through the microphone's
    path in real time (a test can't speak); the words appear, the client fixes one in the editor and saves; the entry
    is text with `source: 'voice'`, gets Gemini topics, and no audio file is left in the app's storage.

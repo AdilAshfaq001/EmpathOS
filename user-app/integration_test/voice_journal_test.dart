@@ -120,10 +120,10 @@ void main() {
     await _tap(tester, find.text('Journal'));
     await _see(tester, find.text('Before you start your journal'), 'the journal notice');
     await _tap(tester, find.widgetWithText(FilledButton, 'Continue'));
-    await _see(tester, find.text('Speak'), 'the journal');
-    await _tap(tester, find.text('Speak'));
-    await _see(tester, find.text('Before you speak'), 'the notice about speaking');
-    await _tap(tester, find.widgetWithText(FilledButton, 'Continue'));
+    await _see(tester, find.byKey(const Key('create-entry')), 'the journal');
+    await _tap(tester, find.byKey(const Key('create-entry')));
+    await _see(tester, find.byKey(const Key('voice-entry')), 'the editor');
+    await _tap(tester, find.byKey(const Key('voice-entry')));
     await _see(tester, find.text('Listening'), 'listening');
     _mark('listening');
 
@@ -137,9 +137,10 @@ void main() {
     final caughtUp = DateTime.now().difference(played).inMilliseconds / 1000 - audioSeconds;
     _mark('caught-up ${caughtUp.toStringAsFixed(1)}');
 
-    await _tap(tester, find.text('Done speaking'));
-    await _see(tester, find.textContaining('Check what we heard'), 'the editor to check the words', seconds: 60);
+    await _tap(tester, find.text('Add to entry'));
     final field = find.byKey(const Key('entry-text'));
+    await _until(tester, () => tester.widget<TextField>(field).controller!.text.isNotEmpty, 'the words in the entry',
+        seconds: 60);
     final heard = tester.widget<TextField>(field).controller!.text;
     _mark('heard $heard');
     // The client fixes what they want to, then saves.
@@ -147,8 +148,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pump(const Duration(milliseconds: 300));
-    await _tap(tester, find.widgetWithText(TextButton, 'Done'));
-    await _see(tester, find.text('Speak'), 'the journal list');
+    await _tap(tester, find.byKey(const Key('save-entry')));
+    await _see(tester, find.byKey(const Key('create-entry')), 'the journal list');
     _mark('saved');
     await _waitForTest(tester, uid, 'checked');
     await FirebaseAuth.instance.signOut();

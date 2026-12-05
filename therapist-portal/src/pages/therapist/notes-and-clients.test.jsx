@@ -197,6 +197,48 @@ describe('shared records (M14)', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument() // nothing to edit
   })
 
+  it('shows a shared entry with its formatting and photos', async () => {
+    const body = JSON.stringify({
+      v: 1,
+      b: [
+        { k: 'p', r: [['Plain then '], ['bold', 'b', 0], [' and '], ['red', '', 1]] },
+        { k: 'b', r: [['Walked to the park']] },
+        { k: 'b', r: [['Called Ammi']] },
+        { k: 'p', r: [['What helped most today?', 'p', 0]] },
+      ],
+    })
+    URL.createObjectURL = vi.fn(() => 'blob:photo-1')
+    URL.revokeObjectURL = vi.fn()
+    const calls = routeApi(api, [
+      ['GET /clients/:uid', () => detail],
+      [
+        'GET /clients/:uid/journals/:jid/photos/:pid',
+        () => ({ blob: async () => new Blob(['jpeg'], { type: 'image/jpeg' }) }),
+      ],
+      [
+        'GET /clients/:uid/journals/:jid',
+        ({ params }) => ({
+          id: params[1],
+          title: 'After the mock exam',
+          text: 'Plain then bold and red',
+          body,
+          photos: [{ id: 'p1', w: 400, h: 300 }],
+          createdAt: recent,
+          sharedAt: recent,
+          insights: { stressors: [], events: [] },
+        }),
+      ],
+    ])
+    at('/clients/u1?tab=journals', <Client />, '/clients/:uid')
+    const bold = await screen.findByText('bold')
+    expect(bold).toHaveStyle({ fontWeight: '700' })
+    expect(screen.getByText('red')).toHaveStyle({ color: '#e5484d' })
+    expect(screen.getByText('Walked to the park').closest('ul')).toBeInTheDocument()
+    expect(screen.getByText('What helped most today?')).toHaveClass('jprompt')
+    expect(await screen.findByRole('img', { name: 'Photo 1 from this entry' })).toHaveAttribute('src', 'blob:photo-1')
+    expect(calls.some((c) => c.path === '/clients/u1/journals/j1/photos/p1')).toBe(true)
+  })
+
   it('says when a client record is not one of yours', async () => {
     routeApi(api, [])
     at('/clients/zz', <Client />, '/clients/:uid')

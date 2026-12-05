@@ -1,5 +1,18 @@
 {
   "projects": {
     "default": "empathos-b9b6e"
-  }
+  },
+  "targets": {
+    "empathos-b9b6e": {
+      "hosting": {
+        "portal": [
+          "empathos-b9b6e"
+        ],
+        "pin-reset": [
+          "empathos-pin-reset"
+        ]
+      }
+    }
+  },
+  "etags": {}
 }

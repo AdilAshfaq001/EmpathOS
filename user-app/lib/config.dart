@@ -8,3 +8,8 @@ const apiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://localhost
 
 /// The join window when config/app doesn't say otherwise (section 3.12).
 const defaultJoinWindowMin = 10;
+
+/// The page a journal PIN reset email links to (a small Firebase Hosting site
+/// of its own, firebase/pin-reset/). It signs the client in with the emailed
+/// link and turns the journal lock off.
+const pinResetUrl = String.fromEnvironment('PIN_RESET_URL', defaultValue: 'https://empathos-pin-reset.web.app/');

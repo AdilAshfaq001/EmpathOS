@@ -8,6 +8,7 @@ import { Alert, Avatar, Chip, Loading, Panel, Tabs } from '../../components/ui'
 import { MODE_LABEL, fmtSlot } from '../../lib/appointments'
 import { TREND_SERIES, clientsApi, demoTrend } from '../../lib/clients'
 import { colorFor, fmtDate, fmtDateTime, toDate } from '../../lib/format'
+import { RichBody, parseBody } from '../../lib/richBody'
 
 const Est = () => (
   <span className="estl">
@@ -163,6 +164,54 @@ function Paras({ text }) {
     ))
 }
 
+/** A shared entry's photos, loaded with the therapist's sign-in. */
+function EntryPhotos({ uid, j }) {
+  const [urls, setUrls] = useState({})
+  const [big, setBig] = useState(null)
+  useEffect(() => {
+    let live = true
+    const made = []
+    for (const p of j.photos) {
+      clientsApi
+        .journalPhoto(uid, j.id, p.id)
+        .then((blob) => {
+          const u = URL.createObjectURL(blob)
+          made.push(u)
+          if (live) setUrls((x) => ({ ...x, [p.id]: u }))
+          else URL.revokeObjectURL(u)
+        })
+        .catch(() => live && setUrls((x) => ({ ...x, [p.id]: 'error' })))
+    }
+    return () => {
+      live = false
+      made.forEach((u) => URL.revokeObjectURL(u))
+    }
+  }, [uid, j])
+  return (
+    <div className="jph">
+      <div className="mlbl2">Photos · {j.photos.length}</div>
+      <div className="jphs">
+        {j.photos.map((p, i) => {
+          const u = urls[p.id]
+          if (u === 'error') return <div key={p.id} className="jphx">Photo unavailable</div>
+          if (!u) return <div key={p.id} className="jphx" aria-label={`Loading photo ${i + 1}`} />
+          return (
+            <button key={p.id} type="button" onClick={() => setBig(u)} aria-label={`Open photo ${i + 1}`}>
+              <img src={u} alt={`Photo ${i + 1} from this entry`} />
+            </button>
+          )
+        })}
+      </div>
+      {big && (
+        <div className="jbig" role="dialog" aria-modal="true" aria-label="Photo" onClick={() => setBig(null)}>
+          <img src={big} alt="Photo from this entry" />
+          <button type="button" className="jbigx" onClick={() => setBig(null)}>Close</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Journals({ c, jid, open }) {
   const [state, setState] = useState({ jid: null, j: null, error: '' })
   const sel = jid && c.journals.some((x) => x.id === jid) ? jid : c.journals[0]?.id
@@ -222,8 +271,9 @@ function Journals({ c, jid, open }) {
               <Chip tone="mut">Read-only</Chip>
             </div>
             <div className="jtx">
-              <Paras text={j.text} />
+              {parseBody(j.body) ? <RichBody blocks={parseBody(j.body)} /> : <Paras text={j.text} />}
             </div>
+            {j.photos?.length > 0 && <EntryPhotos uid={c.uid} j={j} />}
           </>
         )}
       </Panel>

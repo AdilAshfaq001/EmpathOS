@@ -5,6 +5,8 @@ export const clientsApi = {
   list: () => api('/clients'),
   get: (uid) => api(`/clients/${uid}`),
   journal: (uid, jid) => api(`/clients/${uid}/journals/${jid}`),
+  /** One photo of a shared entry, as a Blob (only while the entry is shared). */
+  journalPhoto: (uid, jid, pid) => api(`/clients/${uid}/journals/${jid}/photos/${pid}`, { raw: true }).then((r) => r.blob()),
   recent: (days = 7) => api(`/clients/shares/recent?days=${days}`),
 }
 

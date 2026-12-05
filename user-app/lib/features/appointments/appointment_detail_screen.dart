@@ -108,7 +108,7 @@ class _Detail extends ConsumerWidget {
               title: const Text("What you're sharing"),
               subtitle: Text(_sharedCount(ref, a.therapistId)),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.go('/journal/sharing?therapist=${a.therapistId}'),
+              onTap: () => context.go('/journal'),
             ),
           ),
         ],

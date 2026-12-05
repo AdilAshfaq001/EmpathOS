@@ -13,6 +13,12 @@ String fmtLongDay(DateTime d) => _longDay.format(d);
 String fmtTime(DateTime d) => _time.format(d);
 String fmtMonth(DateTime d) => _month.format(d);
 
+/// "November"
+String fmtMonthOnly(DateTime d) => DateFormat('MMMM').format(d);
+
+/// "Tuesday, 1 December"
+String fmtFullDay(DateTime d) => DateFormat('EEEE, d MMMM').format(d);
+
 /// "Thu 3 Dec · 5:00 PM"
 String fmtWhen(DateTime d) => '${fmtDay(d)} · ${fmtTime(d)}';
 

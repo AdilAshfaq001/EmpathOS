@@ -1,9 +1,16 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:empathos_app/data/api.dart';
 import 'package:empathos_app/data/consents_repo.dart';
 import 'package:empathos_app/data/journal_repo.dart';
+import 'package:empathos_app/data/journal_lock_repo.dart';
+import 'package:empathos_app/data/journal_photos.dart';
 import 'package:empathos_app/data/models.dart';
+import 'package:empathos_app/features/journal/rich/rich_doc.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,22 +18,31 @@ import 'package:http/testing.dart';
 import 'support/fakes.dart';
 
 /// What the Firestore rules allow the app to write on a new entry (firebase/firestore.rules).
-const _ruleFields = {'title', 'text', 'source', 'clientId', 'createdAt', 'editedAt', 'version', 'analysisStatus'};
+const _ruleFields = {
+  'title', 'text', 'body', 'source', 'clientId', 'createdAt', 'editedAt', 'version', 'analysisStatus', 'bookmarked', 'photos', //
+};
 
 void main() {
   late FakeFirebaseFirestore db;
   late List<String> analyzed;
+  late List<Map<String, dynamic>> bodies;
   late FirestoreJournalRepository repo;
 
   setUp(() {
     db = FakeFirebaseFirestore();
     analyzed = [];
+    bodies = [];
     final api = Api(
       baseUrl: 'http://api.test',
       token: () async => 'tok',
       client: MockClient((r) async {
         analyzed.add(r.url.path);
-        return http.Response('{"status":"done"}', 200);
+        if (r.body.isNotEmpty) bodies.add(jsonDecode(r.body) as Map<String, dynamic>);
+        return switch (r.url.path) {
+          '/journals/prompts' => http.Response('{"prompts":["What helped?"," ",3]}', 200),
+          '/journals/insights/helped' => http.Response('{"note":"Walks helped.","entryIds":["j1"]}', 200),
+          _ => http.Response('{"status":"done"}', 200),
+        };
       }),
     );
     repo = FirestoreJournalRepository(db, api);
@@ -38,7 +54,7 @@ void main() {
     test('a new entry has a phone-made id and only the fields the rules allow, then asks for topics', () async {
       final id = repo.newId('u1');
       expect(id, isNotEmpty);
-      await repo.create('u1', id, title: ' After the mock exam ', text: ' It went better. ', at: testNow);
+      await repo.create('u1', id, title: ' After the mock exam ', doc: RichDoc.plain(' It went better. '), at: testNow);
       await pumpEventQueue();
       final d = (await doc('users/u1/journals/$id'))!;
       expect(d.keys.toSet(), _ruleFields);
@@ -49,24 +65,99 @@ void main() {
       expect((d['createdAt'] as Timestamp).toDate(), testNow); // when it was written, not when it uploads
       expect(d['version'], 1);
       expect(d['analysisStatus'], 'pending');
+      expect(d['body'], isNull); // no formatting: plain text only
+      expect(d['bookmarked'], isFalse);
+      expect(d['photos'], isEmpty);
       expect(analyzed, ['/journals/$id/analyze']);
+    });
+
+    test('formatting is stored as body, and the plain text keeps the list markers', () async {
+      final doc0 = RichDoc([
+        const Block(BlockKind.paragraph, [Run('Good ', CharStyle.plain), Run('day', CharStyle(bold: true))]),
+        const Block(BlockKind.bullet, [Run('Walk', CharStyle.plain)]),
+      ]);
+      await repo.create('u1', 'j1', title: '', doc: doc0, at: testNow);
+      await pumpEventQueue();
+      final d = (await doc('users/u1/journals/j1'))!;
+      expect(d['text'], 'Good day\n• Walk');
+      final e = JournalEntry.fromMap('j1', d);
+      expect(e.body, isNotNull);
+      expect(e.doc.blocks[0].runs[1].style.bold, isTrue);
+      expect(e.doc.blocks[1].kind, BlockKind.bullet);
+    });
+
+    test('photos go in their own documents, with a thumbnail on the entry', () async {
+      PreparedPhoto photo(String id) => PreparedPhoto(
+          id: id, bytes: Uint8List.fromList([1, 2, 3]), thumb: Uint8List.fromList([9]), width: 40, height: 30);
+      await repo.create('u1', 'j1', title: 'Park', doc: RichDoc.plain('Sunny'), at: testNow,
+          photos: [photo('p1'), photo('p2')]);
+      await pumpEventQueue();
+      var d = (await doc('users/u1/journals/j1'))!;
+      expect([for (final p in d['photos'] as List) (p as Map)['id']], ['p1', 'p2']);
+      expect(((await doc('users/u1/journals/j1/photos/p1'))!['data'] as Blob).bytes, [1, 2, 3]);
+      expect(await repo.photo('u1', 'j1', 'p2'), [1, 2, 3]);
+
+      final e = JournalEntry.fromMap('j1', d);
+      expect(e.photos.first.thumb, [9]);
+      await repo.edit('u1', e, title: 'Park', doc: RichDoc.plain('Sunny'), at: testNow,
+          addPhotos: [photo('p3')], removePhotos: {'p1'});
+      await pumpEventQueue();
+      d = (await doc('users/u1/journals/j1'))!;
+      expect([for (final p in d['photos'] as List) (p as Map)['id']], ['p2', 'p3']);
+      expect(await doc('users/u1/journals/j1/photos/p1'), isNull);
+
+      await repo.delete('u1', JournalEntry.fromMap('j1', d));
+      await pumpEventQueue();
+      expect(await doc('users/u1/journals/j1/photos/p2'), isNull);
+      expect(await doc('users/u1/journals/j1/photos/p3'), isNull);
+    });
+
+    test('a bookmark is not an edit', () async {
+      await repo.create('u1', 'j1', title: '', doc: RichDoc.plain('x'), at: testNow);
+      await pumpEventQueue();
+      await repo.setBookmarked('u1', 'j1', true);
+      await pumpEventQueue();
+      final d = (await doc('users/u1/journals/j1'))!;
+      expect(d['bookmarked'], isTrue);
+      expect(d['version'], 1);
+      expect(d['editedAt'], isNull);
+    });
+
+    test('Generate prompt sends the title, text and photos, and keeps only real questions', () async {
+      final r = await repo.prompts(title: 'T', text: 'Body', photos: [Uint8List.fromList([1, 2])]);
+      expect(r.prompts, ['What helped?']);
+      expect(analyzed.last, '/journals/prompts');
+      expect(bodies.last, {
+        'title': 'T',
+        'text': 'Body',
+        'photos': [base64Encode([1, 2])],
+      });
+    });
+
+    test('the helped note asks for one local week', () async {
+      final n = await repo.helpedNote(DateTime(2026, 11, 30));
+      expect(n!.note, 'Walks helped.');
+      expect(n.entryIds, ['j1']);
+      final b = bodies.last;
+      expect(DateTime.parse(b['start'] as String).toLocal(), DateTime(2026, 11, 30));
+      expect(DateTime.parse(b['end'] as String).toLocal(), DateTime(2026, 12, 7));
     });
 
     test('a retried save is still one entry', () async {
       final id = repo.newId('u1');
       for (var i = 0; i < 3; i++) {
-        await repo.create('u1', id, title: '', text: 'Offline draft', at: testNow);
+        await repo.create('u1', id, title: '', doc: RichDoc.plain('Offline draft'), at: testNow);
       }
       await pumpEventQueue();
       expect((await db.collection('users/u1/journals').get()).docs.map((d) => d.id), [id]);
     });
 
     test('an edit bumps the version and asks for fresh topics, keeping when it was written', () async {
-      await repo.create('u1', 'j1', title: 'A', text: 'First', at: testNow);
+      await repo.create('u1', 'j1', title: 'A', doc: RichDoc.plain('First'), at: testNow);
       await pumpEventQueue();
       final entry = JournalEntry.fromMap('j1', (await doc('users/u1/journals/j1'))!);
       final later = testNow.add(const Duration(hours: 2));
-      await repo.edit('u1', entry, title: 'A', text: 'Second', at: later);
+      await repo.edit('u1', entry, title: 'A', doc: RichDoc.plain('Second'), at: later);
       await pumpEventQueue();
       final d = (await doc('users/u1/journals/j1'))!;
       expect(d['text'], 'Second');
@@ -108,7 +199,7 @@ void main() {
           client: MockClient((_) async => throw Exception('offline')),
         ),
       );
-      await failing.create('u1', 'j1', title: '', text: 'Still saved', at: testNow);
+      await failing.create('u1', 'j1', title: '', doc: RichDoc.plain('Still saved'), at: testNow);
       await pumpEventQueue();
       expect((await doc('users/u1/journals/j1'))!['text'], 'Still saved');
     });
@@ -163,12 +254,12 @@ void main() {
     });
 
     test('deleting an entry stops every active share of it in the same write', () async {
-      await repo.create('u1', 'j1', title: '', text: 'Shared then deleted', at: testNow);
+      await repo.create('u1', 'j1', title: '', doc: RichDoc.plain('Shared then deleted'), at: testNow);
       await repo.share('u1', 't1', 'j1');
       await repo.share('u1', 't2', 'j1');
       await pumpEventQueue();
       final active = await repo.watchShares('u1').first;
-      await repo.delete('u1', 'j1', activeShares: active);
+      await repo.delete('u1', JournalEntry.fromMap('j1', (await doc('users/u1/journals/j1'))!), activeShares: active);
       await pumpEventQueue();
       expect(await doc('users/u1/journals/j1'), isNull);
       for (final s in active) {
@@ -187,6 +278,52 @@ void main() {
     expect(d['granted'], isTrue);
     expect(d['noticeVersion'], FirestoreConsentsRepository.journalNoticeVersion);
     expect(await consents.watchJournalNotice('u1').first, isTrue);
+  });
+
+  test('the writing prompts notice and first use of voice are remembered', () async {
+    final consents = FirestoreConsentsRepository(db);
+    expect(await consents.watchPromptsNotice('u1').first, isFalse);
+    await consents.acceptPromptsNotice('u1');
+    await pumpEventQueue();
+    expect((await doc('users/u1/consents/journalPrompts'))!['granted'], isTrue);
+    expect(await consents.watchPromptsNotice('u1').first, isTrue);
+    expect(await consents.watchUsedVoice('u1').first, isFalse);
+    await consents.markUsedVoice('u1');
+    await pumpEventQueue();
+    expect(await consents.watchUsedVoice('u1').first, isTrue);
+  });
+
+  group('lock', () {
+    test('PBKDF2-HMAC-SHA256 matches the RFC 7914 test vector', () {
+      final out = pbkdf2(utf8.encode('passwd'), utf8.encode('salt'), 1, length: 64);
+      expect(
+        out.map((b) => b.toRadixString(16).padLeft(2, '0')).join(),
+        '55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc'
+        '49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783',
+      );
+    });
+
+    test('the PIN is stored only as a salted hash and checked on the phone', () async {
+      final lock = FirestoreJournalLockRepository(db, _NoAuth());
+      await lock.setPin('u1', '2468');
+      await pumpEventQueue();
+      final d = (await doc('users/u1/private/journalLock'))!;
+      expect(d.values.whereType<String>().any((v) => v.contains('2468')), isFalse);
+      expect(d['digits'], 4);
+      final l = (await lock.watch('u1').first)!;
+      expect(l.on, isTrue);
+      expect(await lock.check(l, '2468'), isTrue);
+      expect(await lock.check(l, '1357'), isFalse);
+      await lock.turnOff('u1');
+      await pumpEventQueue();
+      expect(await lock.watch('u1').first, isNull);
+    });
+
+    test('a lock removed by the emailed link reads as reset', () {
+      final l = JournalLock.fromMap({'resetAt': Timestamp.fromDate(testNow)})!;
+      expect(l.on, isFalse);
+      expect(l.wasReset, isTrue);
+    });
   });
 
   group('models', () {
@@ -226,4 +363,10 @@ void main() {
       expect(e.matches(' '), isTrue);
     });
   });
+}
+
+/// Firebase Auth is only used to email the PIN reset link, which isn't tested here.
+class _NoAuth implements FirebaseAuth {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }

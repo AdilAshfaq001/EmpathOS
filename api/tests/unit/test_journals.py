@@ -1,6 +1,7 @@
 """Journal topics (design doc v2, section 3.9): Gemini finds stressors and life
 events in a client's entry. These tests use a fake extractor; the live check is
 in tests/system/test_05_journal_on_device.py."""
+import base64
 from datetime import timedelta
 
 import pytest
@@ -15,13 +16,32 @@ class FakeGemini:
         self.fail = None  # an exception to raise
         self.on_call = None  # runs during the call (to edit the entry meanwhile)
 
-    def extract(self, title, text):
+        self.photos = []  # photos passed with each call
+        self.prompt_result = ["What did the walk feel like", "Who was there?"]
+        self.helped_result = {"note": "Walks with Hira seemed to help.", "entryIds": ["j1"]}
+        self.helped_calls = []
+
+    def extract(self, title, text, photos=()):
         self.calls.append((title, text))
+        self.photos.append(list(photos))
         if self.on_call:
             self.on_call()
         if self.fail:
             raise self.fail
         return self.result
+
+    def prompts(self, title, text, photos=()):
+        self.calls.append((title, text))
+        self.photos.append(list(photos))
+        if self.fail:
+            raise self.fail
+        return self.prompt_result
+
+    def helped(self, entries):
+        self.helped_calls.append(entries)
+        if self.fail:
+            raise self.fail
+        return self.helped_result
 
 
 @pytest.fixture
@@ -165,3 +185,102 @@ def test_sweep_takes_a_batch_and_stops_when_gemini_is_busy(world, gem, monkeypat
 ])
 def test_cleaning(raw, clean):
     assert topics.clean(raw) == clean
+
+
+# ----------------------------------------------------------------------------- photos, prompts, helped
+def _prompts_consent(w, uid):
+    w.db.document(f"users/{uid}/consents/journalPrompts").set(
+        {"type": "journalPrompts", "granted": True, "grantedAt": w.now(), "revokedAt": None, "noticeVersion": 1})
+
+
+def test_topics_read_the_entrys_photos(world, gem):
+    uid, tok = _client(world)
+    _entry(world, uid, photos=[{"id": "p1", "w": 10, "h": 10}, {"id": "gone"}])
+    world.db.document(f"users/{uid}/journals/j1/photos/p1").set({"data": b"JPEG-jpeg", "createdAt": world.now()})
+    r = world.api.post("/journals/j1/analyze", headers=world.h(tok))
+    assert r.status_code == 200 and r.json()["status"] == "done"
+    assert gem.photos == [[b"JPEG-jpeg"]]
+
+
+def test_prompts_need_both_notices(world, gem):
+    uid, tok = _client(world)
+    r = world.api.post("/journals/prompts", json={"text": "Went for a walk."}, headers=world.h(tok))
+    assert r.status_code == 403
+    _prompts_consent(world, uid)
+    r = world.api.post("/journals/prompts", json={"text": "Went for a walk."}, headers=world.h(tok))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"prompts": ["What did the walk feel like?", "Who was there?"]}
+    assert world.db.dump(f"users/{uid}/journals") == {}  # nothing is stored
+
+
+def test_prompts_for_an_empty_entry_skip_gemini(world, gem):
+    uid, tok = _client(world)
+    _prompts_consent(world, uid)
+    r = world.api.post("/journals/prompts", json={"title": " ", "text": ""}, headers=world.h(tok))
+    assert r.json() == {"prompts": []} and gem.calls == []
+
+
+def test_prompts_send_photos_and_drop_clinical_words(world, gem):
+    uid, tok = _client(world)
+    _prompts_consent(world, uid)
+    gem.prompt_result = ["Is this anxiety?", "What was in the photo?", "What was in the photo?", "x" * 200]
+    photo = base64.b64encode(b"JPEG-img").decode()
+    r = world.api.post("/journals/prompts", json={"photos": [photo]}, headers=world.h(tok))
+    assert r.json() == {"prompts": ["What was in the photo?"]}
+    assert gem.photos == [[b"JPEG-img"]]
+    r = world.api.post("/journals/prompts", json={"photos": ["not base64!"]}, headers=world.h(tok))
+    assert r.status_code == 422
+
+
+def test_prompts_busy_is_503(world, gem):
+    uid, tok = _client(world)
+    _prompts_consent(world, uid)
+    gem.fail = topics.TopicsBusy("busy")
+    r = world.api.post("/journals/prompts", json={"text": "Long day."}, headers=world.h(tok))
+    assert r.status_code == 503
+
+
+def _week(w):
+    from datetime import datetime, timezone
+    now = w.now()
+    start = datetime(now.year, now.month, now.day, tzinfo=timezone.utc) - timedelta(days=now.weekday())
+    return start, start + timedelta(days=7)
+
+
+def test_helped_note_is_cached_until_the_week_changes(world, gem):
+    uid, tok = _client(world)
+    start, end = _week(world)
+    _entry(world, uid, "j1")
+    world.db.document(f"users/{uid}/journals/j1").update({"createdAt": start + timedelta(hours=10)})
+    _entry(world, uid, "old")
+    world.db.document(f"users/{uid}/journals/old").update({"createdAt": start - timedelta(days=3)})
+    body = {"start": start.isoformat(), "end": end.isoformat()}
+    r = world.api.post("/journals/insights/helped", json=body, headers=world.h(tok))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"note": "Walks with Hira seemed to help.", "entryIds": ["j1"]}
+    assert [e["id"] for e in gem.helped_calls[0]] == ["j1"]
+    world.api.post("/journals/insights/helped", json=body, headers=world.h(tok))
+    assert len(gem.helped_calls) == 1  # cached
+    world.db.document(f"users/{uid}/journals/j1").update({"version": 2})
+    world.api.post("/journals/insights/helped", json=body, headers=world.h(tok))
+    assert len(gem.helped_calls) == 2  # the entry changed
+
+
+def test_helped_note_drops_unknown_ids_and_clinical_words(world, gem):
+    uid, tok = _client(world)
+    start, end = _week(world)
+    _entry(world, uid, "j1")
+    world.db.document(f"users/{uid}/journals/j1").update({"createdAt": start + timedelta(hours=10)})
+    gem.helped_result = {"note": "Your anxiety eased.", "entryIds": ["j1"]}
+    body = {"start": start.isoformat(), "end": end.isoformat()}
+    assert world.api.post("/journals/insights/helped", json=body, headers=world.h(tok)).json() ==         {"note": None, "entryIds": []}
+    world.db.document(f"users/{uid}/journals/j1").update({"version": 3})
+    gem.helped_result = {"note": "Cooking helped.", "entryIds": ["someone-else"]}
+    assert world.api.post("/journals/insights/helped", json=body, headers=world.h(tok)).json() ==         {"note": None, "entryIds": []}
+
+
+def test_helped_note_wants_one_week(world, gem):
+    uid, tok = _client(world)
+    start, _ = _week(world)
+    body = {"start": start.isoformat(), "end": (start + timedelta(days=30)).isoformat()}
+    assert world.api.post("/journals/insights/helped", json=body, headers=world.h(tok)).status_code == 422

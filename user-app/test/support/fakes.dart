@@ -1,14 +1,20 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:empathos_app/app.dart';
 import 'package:empathos_app/data/api.dart';
 import 'package:empathos_app/data/appointments_repo.dart';
 import 'package:empathos_app/data/auth_repo.dart';
 import 'package:empathos_app/data/consents_repo.dart';
+import 'package:empathos_app/data/journal_files.dart';
+import 'package:empathos_app/data/journal_lock_repo.dart';
+import 'package:empathos_app/data/journal_photos.dart';
 import 'package:empathos_app/data/journal_repo.dart';
 import 'package:empathos_app/data/models.dart';
 import 'package:empathos_app/data/notifications_repo.dart';
+import 'package:empathos_app/data/photo_picker.dart';
 import 'package:empathos_app/data/therapists_repo.dart';
+import 'package:empathos_app/features/journal/rich/rich_doc.dart';
 import 'package:empathos_app/features/call/call_session.dart';
 import 'package:empathos_app/features/call/media.dart';
 import 'package:empathos_app/router.dart';
@@ -62,8 +68,13 @@ const bilal = Therapist(
   modes: {'in_person'},
 );
 
-Slot slot(String id, DateTime start, {String mode = 'online', int minutes = 50, bool booked = false}) =>
-    Slot(id: id, start: start, end: start.add(Duration(minutes: minutes)), mode: mode, booked: booked);
+Slot slot(String id, DateTime start, {String mode = 'online', int minutes = 50, bool booked = false}) => Slot(
+  id: id,
+  start: start,
+  end: start.add(Duration(minutes: minutes)),
+  mode: mode,
+  booked: booked,
+);
 
 Appointment appt(
   String id, {
@@ -80,24 +91,23 @@ Appointment appt(
   String cancelledBy = '',
   String cancelReason = '',
   String noShowBy = '',
-}) =>
-    Appointment(
-      id: id,
-      userId: userId,
-      therapistId: therapistId,
-      therapistName: therapistName,
-      slotId: 'slot-$id',
-      start: start,
-      end: start.add(Duration(minutes: minutes)),
-      mode: mode,
-      status: status,
-      note: note,
-      rating: rating,
-      rejectMessage: rejectMessage,
-      cancelledBy: cancelledBy,
-      cancelReason: cancelReason,
-      noShowBy: noShowBy,
-    );
+}) => Appointment(
+  id: id,
+  userId: userId,
+  therapistId: therapistId,
+  therapistName: therapistName,
+  slotId: 'slot-$id',
+  start: start,
+  end: start.add(Duration(minutes: minutes)),
+  mode: mode,
+  status: status,
+  note: note,
+  rating: rating,
+  rejectMessage: rejectMessage,
+  cancelledBy: cancelledBy,
+  cancelReason: cancelReason,
+  noShowBy: noShowBy,
+);
 
 Appointment copy(Appointment a, {String? status, int? rating, String? cancelledBy, String? cancelReason}) =>
     Appointment(
@@ -184,8 +194,8 @@ class FakeAuth implements AuthRepository {
 
 class FakeTherapists implements TherapistsRepository {
   FakeTherapists(List<Therapist> therapists, Map<String, List<Slot>> slots)
-      : _therapists = Live(therapists),
-        _slots = {for (final e in slots.entries) e.key: Live(e.value)};
+    : _therapists = Live(therapists),
+      _slots = {for (final e in slots.entries) e.key: Live(e.value)};
 
   final Live<List<Therapist>> _therapists;
   final Map<String, Live<List<Slot>>> _slots;
@@ -199,12 +209,10 @@ class FakeTherapists implements TherapistsRepository {
   Stream<List<Therapist>> watchPublished() => _therapists.stream;
 
   @override
-  Stream<Therapist?> watchOne(String tid) =>
-      _therapists.stream.map((all) => all.where((t) => t.id == tid).firstOrNull);
+  Stream<Therapist?> watchOne(String tid) => _therapists.stream.map((all) => all.where((t) => t.id == tid).firstOrNull);
 
   @override
-  Stream<List<Slot>> watchFreeSlots(String tid) =>
-      _of(tid).stream.map((all) => all.where((s) => !s.booked).toList());
+  Stream<List<Slot>> watchFreeSlots(String tid) => _of(tid).stream.map((all) => all.where((s) => !s.booked).toList());
 
   @override
   Stream<Slot?> watchNextFree(String tid) => watchFreeSlots(tid).map((free) => free.firstOrNull);
@@ -249,14 +257,16 @@ class FakeAppointments implements AppointmentsRepository {
     calls.add('book $slotId');
     _maybeFail();
     booked = {'therapistId': therapistId, 'slotId': slotId, 'mode': mode, 'note': note};
-    put(appt(
-      'a-new',
-      start: slotStarts[slotId] ?? testNow.add(const Duration(days: 1)),
-      status: ApptStatus.pending,
-      mode: mode ?? 'online',
-      therapistId: therapistId,
-      note: note,
-    ));
+    put(
+      appt(
+        'a-new',
+        start: slotStarts[slotId] ?? testNow.add(const Duration(days: 1)),
+        status: ApptStatus.pending,
+        mode: mode ?? 'online',
+        therapistId: therapistId,
+        note: note,
+      ),
+    );
     return 'a-new';
   }
 
@@ -301,19 +311,15 @@ class FakeAppointments implements AppointmentsRepository {
 }
 
 class FakeConsents implements ConsentsRepository {
-  FakeConsents(Iterable<String> acceptedFor, {bool journalNotice = true, bool voiceNotice = true})
-      : accepted = {...acceptedFor},
-        journalNotice = Live(journalNotice),
-        voiceNotice = Live(voiceNotice);
-
-  /// Whether the notice about speaking an entry was read.
-  final Live<bool> voiceNotice;
-
-  @override
-  Stream<bool> watchVoiceNotice(String uid) => voiceNotice.stream;
-
-  @override
-  Future<void> acceptVoiceNotice(String uid) async => voiceNotice.value = true;
+  FakeConsents(
+    Iterable<String> acceptedFor, {
+    bool journalNotice = true,
+    bool promptsNotice = false,
+    bool usedVoice = false,
+  }) : accepted = {...acceptedFor},
+       journalNotice = Live(journalNotice),
+       promptsNotice = Live(promptsNotice),
+       usedVoice = Live(usedVoice);
 
   /// Whether the journal privacy notice was read.
   final Live<bool> journalNotice;
@@ -323,6 +329,24 @@ class FakeConsents implements ConsentsRepository {
 
   @override
   Future<void> acceptJournalNotice(String uid) async => journalNotice.value = true;
+
+  /// Whether the Generate prompt notice was accepted.
+  final Live<bool> promptsNotice;
+
+  @override
+  Stream<bool> watchPromptsNotice(String uid) => promptsNotice.stream;
+
+  @override
+  Future<void> acceptPromptsNotice(String uid) async => promptsNotice.value = true;
+
+  /// Whether the client has spoken an entry before.
+  final Live<bool> usedVoice;
+
+  @override
+  Stream<bool> watchUsedVoice(String uid) => usedVoice.stream;
+
+  @override
+  Future<void> markUsedVoice(String uid) async => usedVoice.value = true;
 
   /// Therapist ids the client accepted "This call is not recorded" for.
   final Set<String> accepted;
@@ -337,38 +361,61 @@ class FakeConsents implements ConsentsRepository {
 /// Journal entries and shares in memory. Every write is applied at once, like
 /// Firestore's store on the phone; [offline] marks new writes as waiting to upload.
 class FakeJournal implements JournalRepository {
-  FakeJournal(List<JournalEntry> entries, List<JournalShare> shares)
-      : entries = Live(entries),
-        shares = Live(shares);
+  FakeJournal(List<JournalEntry> entries, List<JournalShare> shares) : entries = Live(entries), shares = Live(shares);
 
   final Live<List<JournalEntry>> entries;
   final Live<List<JournalShare>> shares;
   bool offline = false;
   var _n = 0;
+  var _p = 0;
   final calls = <String>[];
+
+  /// Full-size photos by id.
+  final photos = <String, Uint8List>{};
+
+  /// What Generate prompt answers (an exception to throw, or the questions).
+  Object promptAnswer = const ['What made the walk feel good?', 'Who else was there?'];
+  final promptRequests = <({String title, String text, int photos})>[];
+
+  /// The "seemed to help" note (null: nothing stood out).
+  HelpedNote? helped;
 
   JournalEntry? entry(String id) => entries.value.where((e) => e.id == id).firstOrNull;
 
   /// The server took every waiting write.
   void reconnect() {
     offline = false;
-    entries.value = [for (final e in entries.value) _copy(e, pendingUpload: false)];
+    entries.value = [for (final e in entries.value) copyEntry(e, pendingUpload: false)];
   }
 
-  static JournalEntry _copy(JournalEntry e,
-          {String? title, String? text, DateTime? editedAt, int? version, String? status, bool? pendingUpload}) =>
-      JournalEntry(
-        id: e.id,
-        title: title ?? e.title,
-        text: text ?? e.text,
-        createdAt: e.createdAt,
-        editedAt: editedAt ?? e.editedAt,
-        version: version ?? e.version,
-        analysisStatus: status ?? e.analysisStatus,
-        topics: e.topics,
-        pendingUpload: pendingUpload ?? e.pendingUpload,
-        source: e.source,
-      );
+  static JournalEntry copyEntry(
+    JournalEntry e, {
+    String? title,
+    String? text,
+    Object? body = _keep,
+    DateTime? editedAt,
+    int? version,
+    String? status,
+    bool? pendingUpload,
+    bool? bookmarked,
+    List<JournalPhotoRef>? photos,
+  }) => JournalEntry(
+    id: e.id,
+    title: title ?? e.title,
+    text: text ?? e.text,
+    body: identical(body, _keep) ? e.body : body as RichDoc?,
+    createdAt: e.createdAt,
+    editedAt: editedAt ?? e.editedAt,
+    version: version ?? e.version,
+    analysisStatus: status ?? e.analysisStatus,
+    topics: e.topics,
+    pendingUpload: pendingUpload ?? e.pendingUpload,
+    source: e.source,
+    bookmarked: bookmarked ?? e.bookmarked,
+    photos: photos ?? e.photos,
+  );
+
+  static const _keep = Object();
 
   @override
   Stream<List<JournalEntry>> watchEntries(String uid) => entries.stream;
@@ -380,46 +427,87 @@ class FakeJournal implements JournalRepository {
   String newId(String uid) => 'new${++_n}';
 
   @override
-  Future<void> create(String uid, String id,
-      {required String title, required String text, required DateTime at, String source = 'text'}) async {
+  String newPhotoId(String uid) => 'photo${++_p}';
+
+  JournalPhotoRef _ref(PreparedPhoto p) {
+    photos[p.id] = p.bytes;
+    return JournalPhotoRef(id: p.id, thumb: p.thumb, width: p.width, height: p.height);
+  }
+
+  @override
+  Future<void> create(
+    String uid,
+    String id, {
+    required String title,
+    required RichDoc doc,
+    required DateTime at,
+    String source = 'text',
+    List<PreparedPhoto> photos = const [],
+  }) async {
     calls.add('create $id');
+    final f = FirestoreJournalRepository.textFields(title, doc);
     final e = JournalEntry(
-        id: id,
-        title: title.trim(),
-        text: text.trim(),
-        createdAt: at,
-        analysisStatus: 'pending',
-        pendingUpload: offline,
-        source: source);
+      id: id,
+      title: f['title'] as String,
+      text: f['text'] as String,
+      body: RichDoc.decode(f['body']),
+      createdAt: at,
+      analysisStatus: 'pending',
+      pendingUpload: offline,
+      source: source,
+      photos: [for (final p in photos.take(JournalEntry.maxPhotos)) _ref(p)],
+    );
     entries.value = [e, ...entries.value.where((x) => x.id != id)]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
   @override
-  Future<void> edit(String uid, JournalEntry entry,
-      {required String title, required String text, required DateTime at}) async {
+  Future<void> edit(
+    String uid,
+    JournalEntry entry, {
+    required String title,
+    required RichDoc doc,
+    required DateTime at,
+    List<PreparedPhoto> addPhotos = const [],
+    Set<String> removePhotos = const {},
+  }) async {
     calls.add('edit ${entry.id}');
+    final f = FirestoreJournalRepository.textFields(title, doc);
+    final kept = entry.photos.where((p) => !removePhotos.contains(p.id)).toList();
     entries.value = [
       for (final e in entries.value)
         e.id == entry.id
-            ? _copy(e,
-                title: title.trim(),
-                text: text.trim(),
+            ? copyEntry(
+                e,
+                title: f['title'] as String,
+                text: f['text'] as String,
+                body: RichDoc.decode(f['body']),
                 editedAt: at,
                 version: e.version + 1,
                 status: 'pending',
-                pendingUpload: offline)
+                pendingUpload: offline,
+                photos: [...kept, ...addPhotos.take(JournalEntry.maxPhotos - kept.length).map(_ref)],
+              )
             : e,
     ];
   }
 
   @override
-  Future<void> delete(String uid, String id, {Iterable<JournalShare> activeShares = const []}) async {
+  Future<void> setBookmarked(String uid, String id, bool on) async {
+    calls.add('bookmark $id $on');
+    entries.value = [for (final e in entries.value) e.id == id ? copyEntry(e, bookmarked: on) : e];
+  }
+
+  @override
+  Future<void> delete(String uid, JournalEntry entry, {Iterable<JournalShare> activeShares = const []}) async {
     for (final s in activeShares) {
       await stopSharing(s);
     }
-    calls.add('delete $id');
-    entries.value = entries.value.where((e) => e.id != id).toList();
+    calls.add('delete ${entry.id}');
+    entries.value = entries.value.where((e) => e.id != entry.id).toList();
   }
+
+  @override
+  Future<Uint8List?> photo(String uid, String jid, String photoId) async => photos[photoId];
 
   @override
   Future<void> share(String uid, String therapistId, String jid, {JournalShare? previous}) async {
@@ -443,10 +531,99 @@ class FakeJournal implements JournalRepository {
                 itemType: s.itemType,
                 itemRef: s.itemRef,
                 sharedAt: s.sharedAt,
-                revokedAt: testNow)
+                revokedAt: testNow,
+              )
             : s,
     ];
   }
+
+  @override
+  Future<PromptResult> prompts({required String title, required String text, List<Uint8List> photos = const []}) async {
+    promptRequests.add((title: title, text: text, photos: photos.length));
+    final a = promptAnswer;
+    if (a is List<String>) return PromptResult(a);
+    throw a;
+  }
+
+  @override
+  Future<HelpedNote?> helpedNote(DateTime weekStart) async => helped;
+}
+
+/// The journal lock in memory. PINs are kept as plain text here; the real
+/// repository's hashing is tested on its own.
+class FakeJournalLock implements JournalLockRepository {
+  FakeJournalLock([String? pin]) : lock = Live(pin == null ? null : _lockFor(pin));
+
+  final Live<JournalLock?> lock;
+  final resets = <String>[];
+  Object? resetError;
+
+  String? get pin => lock.value?.on == true ? lock.value!.hash : null;
+
+  static JournalLock _lockFor(String pin) => JournalLock(salt: 's', hash: pin, iterations: 1, digits: pin.length);
+
+  /// The emailed link was opened: the PIN is gone, and the app says so once.
+  void resetByEmail() => lock.value = JournalLock(resetAt: testNow);
+
+  @override
+  Stream<JournalLock?> watch(String uid) => lock.stream;
+
+  @override
+  Future<void> setPin(String uid, String pin) async => lock.value = _lockFor(pin);
+
+  @override
+  Future<void> turnOff(String uid) async => lock.value = null;
+
+  @override
+  Future<bool> check(JournalLock lock, String pin) async => lock.hash == pin;
+
+  @override
+  Future<void> sendReset(String uid) async {
+    if (resetError != null) throw resetError!;
+    resets.add(uid);
+  }
+}
+
+/// Photos "picked" in tests: whatever is queued.
+class FakePhotoPicker implements PhotoPicker {
+  final gallery = <Uint8List>[];
+  Uint8List? camera;
+  final calls = <String>[];
+
+  @override
+  Future<List<Uint8List>> fromGallery(int limit) async {
+    calls.add('gallery $limit');
+    final out = gallery.take(limit).toList();
+    gallery.clear();
+    return out;
+  }
+
+  @override
+  Future<Uint8List?> fromCamera() async {
+    calls.add('camera');
+    final c = camera;
+    camera = null;
+    return c;
+  }
+}
+
+/// Exports kept in memory.
+class FakeJournalFiles implements JournalFiles {
+  final saved = <String, List<ExportFile>>{};
+  final shared = <String, List<ExportFile>>{};
+
+  /// False when the person closes the folder picker without choosing.
+  bool picks = true;
+
+  @override
+  Future<String?> saveFolder(String folder, List<ExportFile> files) async {
+    if (!picks) return null;
+    saved[folder] = files;
+    return 'Download/$folder';
+  }
+
+  @override
+  Future<void> share(String folder, List<ExportFile> files) async => shared[folder] = files;
 }
 
 class FakeNotifications implements NotificationsRepository {
@@ -567,10 +744,10 @@ class FakeCallSession extends CallSession {
 
   /// The therapist is in the room.
   void therapistJoins() => emit((s) {
-        s.phase = CallPhase.inCall;
-        s.otherLeft = false;
-        s.startedAt ??= DateTime.now();
-      });
+    s.phase = CallPhase.inCall;
+    s.otherLeft = false;
+    s.startedAt ??= DateTime.now();
+  });
 
   @override
   Future<void> start({required bool mic, required bool camera}) async {
@@ -709,26 +886,37 @@ class TestApp {
     List<AppNotification> notifications = const [],
     Iterable<String> noticeAcceptedFor = const [],
     bool journalNotice = true,
-    bool voiceNotice = true,
+    bool promptsNotice = false,
+    bool usedVoice = false,
+    String? journalPin,
     this.speechAvailable = true,
     List<JournalEntry> journal = const [],
     List<JournalShare> shares = const [],
     bool camera = true,
     bool microphone = true,
     this.onCallStart,
-  })  : auth = FakeAuth(user),
-        therapistsRepo = FakeTherapists(therapists, slots),
-        appointmentsRepo = FakeAppointments(appointments),
-        consents = FakeConsents(noticeAcceptedFor, journalNotice: journalNotice, voiceNotice: voiceNotice),
-        journalRepo = FakeJournal(journal, shares),
-        notificationsRepo = FakeNotifications(notifications),
-        media = FakeMediaGateway(camera: camera, microphone: microphone);
+  }) : auth = FakeAuth(user),
+       therapistsRepo = FakeTherapists(therapists, slots),
+       appointmentsRepo = FakeAppointments(appointments),
+       consents = FakeConsents(
+         noticeAcceptedFor,
+         journalNotice: journalNotice,
+         promptsNotice: promptsNotice,
+         usedVoice: usedVoice,
+       ),
+       journalRepo = FakeJournal(journal, shares),
+       journalLock = FakeJournalLock(journalPin),
+       notificationsRepo = FakeNotifications(notifications),
+       media = FakeMediaGateway(camera: camera, microphone: microphone);
 
   final FakeAuth auth;
   final FakeTherapists therapistsRepo;
   final FakeAppointments appointmentsRepo;
   final FakeConsents consents;
   final FakeJournal journalRepo;
+  final FakeJournalLock journalLock;
+  final photoPicker = FakePhotoPicker();
+  final files = FakeJournalFiles();
   final FakeNotifications notificationsRepo;
   final FakeMediaGateway media;
   final void Function(FakeCallSession s)? onCallStart;
@@ -743,19 +931,22 @@ class TestApp {
   FakeCallSession get session => sessions.last;
 
   List<Override> get overrides => [
-        authRepoProvider.overrideWithValue(auth),
-        therapistsRepoProvider.overrideWithValue(therapistsRepo),
-        appointmentsRepoProvider.overrideWithValue(appointmentsRepo),
-        consentsRepoProvider.overrideWithValue(consents),
-        journalRepoProvider.overrideWithValue(journalRepo),
-        notificationsRepoProvider.overrideWithValue(notificationsRepo),
-        mediaGatewayProvider.overrideWithValue(media),
-        mediaPreviewFactoryProvider.overrideWithValue(() => FakeMediaPreview()..also(previews.add)),
-        callSessionFactoryProvider.overrideWithValue((_) => FakeCallSession(onStart: onCallStart)..also(sessions.add)),
-        speechEngineProvider.overrideWithValue(speech),
-        clockProvider.overrideWithValue(() => testNow),
-        nowProvider.overrideWith((ref) => Stream.value(testNow)),
-      ];
+    authRepoProvider.overrideWithValue(auth),
+    therapistsRepoProvider.overrideWithValue(therapistsRepo),
+    appointmentsRepoProvider.overrideWithValue(appointmentsRepo),
+    consentsRepoProvider.overrideWithValue(consents),
+    journalRepoProvider.overrideWithValue(journalRepo),
+    journalLockRepoProvider.overrideWithValue(journalLock),
+    photoPickerProvider.overrideWithValue(photoPicker),
+    journalFilesProvider.overrideWithValue(files),
+    notificationsRepoProvider.overrideWithValue(notificationsRepo),
+    mediaGatewayProvider.overrideWithValue(media),
+    mediaPreviewFactoryProvider.overrideWithValue(() => FakeMediaPreview()..also(previews.add)),
+    callSessionFactoryProvider.overrideWithValue((_) => FakeCallSession(onStart: onCallStart)..also(sessions.add)),
+    speechEngineProvider.overrideWithValue(speech),
+    clockProvider.overrideWithValue(() => testNow),
+    nowProvider.overrideWith((ref) => Stream.value(testNow)),
+  ];
 
   /// Starts the app on a tablet-sized screen and opens [location].
   Future<void> open(WidgetTester tester, String location, {Object? extra, bool settle = true}) async {
@@ -793,8 +984,7 @@ void disableAnimations(WidgetTester tester) {
 
 /// The Material button showing [label] (FilledButton.icon and friends are
 /// subclasses, so find.widgetWithText can't see them).
-Finder button(String label) => find
-    .ancestor(of: find.text(label), matching: find.byWidgetPredicate((w) => w is ButtonStyleButton))
-    .first;
+Finder button(String label) =>
+    find.ancestor(of: find.text(label), matching: find.byWidgetPredicate((w) => w is ButtonStyleButton)).first;
 
 bool enabled(WidgetTester tester, String label) => tester.widget<ButtonStyleButton>(button(label)).enabled;

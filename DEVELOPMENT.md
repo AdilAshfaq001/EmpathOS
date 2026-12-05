@@ -10,14 +10,15 @@ no counsellors; 3 MB uploads).
 api/                FastAPI backend (roles, 2FA, encryption, admin actions, LiveKit rooms, notebooks)
 therapist-portal/   React + Vite therapist and admin dashboard
 user-app/           Flutter Android app for clients (booking, video sessions, journal and sharing)
-firebase/           Firestore security rules and indexes
+firebase/           Firestore security rules and indexes; pin-reset/ is the journal PIN reset page
 firebase.json       Firebase CLI config (rules + hosting)
 ```
 
 ## One-time setup
 
 1. **Firebase console** (project `empathos-b9b6e`)
-   - Authentication > Sign-in method: enable **Email/Password**.
+   - Authentication > Sign-in method: enable **Email/Password**, with **Email link (passwordless sign-in)** on too
+     (the journal's Forgot PIN uses it). Authorized domains must include `empathos-pin-reset.web.app`.
    - Firestore: create the database if it doesn't exist.
    - Project settings > Service accounts > **Generate new private key**. Save it as
      `api/serviceAccount.json` (git-ignored, never share it).
@@ -36,6 +37,9 @@ firebase.json       Firebase CLI config (rules + hosting)
    firebase login
    firebase deploy --only firestore:rules,firestore:indexes
    ```
+   Hosting has two sites (targets in `.firebaserc`): `portal` (the built portal, `therapist-portal/dist`) and
+   `pin-reset` (`firebase/pin-reset/`, the page the journal's Forgot PIN email opens). Deploy one at a time, e.g.
+   `firebase deploy --only hosting:pin-reset`.
 4. **Create the first admin** (from `api/`, venv active):
    ```bash
    python -m scripts.create_admin --email you@example.com --name "Admin · Your name"

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f7f4ef">
+  <title>Remove your journal PIN · EmpathOS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #f7f4ef; --card: #fff; --ink: #1f2a33; --body: #5e6b75; --muted: #6b7782;
+      --line: #ebe6de; --blue: #3b6e8f; --blue-dark: #2c5873; --tint: #e2edf3; --danger: #b3374c;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      background: var(--paper); color: var(--ink);
+      font: 400 16px/1.5 Nunito, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      display: grid; place-items: center; min-height: 100vh; padding: 24px;
+    }
+    main {
+      width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--line);
+      border-radius: 24px; padding: 32px 28px 28px;
+    }
+    .mark {
+      width: 56px; height: 56px; border-radius: 18px; background: var(--tint); color: var(--blue);
+      display: grid; place-items: center; margin-bottom: 20px;
+    }
+    .mark.ok { background: #e3f1e7; color: #2f7a47; }
+    .mark.bad { background: #f8e4e8; color: var(--danger); }
+    h1 { font-size: 24px; line-height: 1.25; font-weight: 800; margin: 0 0 10px; letter-spacing: -0.01em; }
+    p { color: var(--body); margin: 0 0 14px; }
+    .small { font-size: 14px; color: var(--muted); }
+    label { display: block; font-weight: 700; font-size: 14px; margin: 18px 0 6px; }
+    input {
+      width: 100%; font: inherit; color: var(--ink); padding: 13px 14px; border-radius: 14px;
+      border: 1px solid #dcd5ca; background: #fff;
+    }
+    input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--tint); }
+    button {
+      width: 100%; margin-top: 18px; font: 800 16px Nunito, system-ui, sans-serif; color: #fff;
+      background: var(--blue); border: 0; border-radius: 99px; padding: 14px 18px; cursor: pointer;
+      transition: background .15s ease, transform .1s ease;
+    }
+    button:hover { background: var(--blue-dark); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: .6; cursor: default; }
+    .spin {
+      width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--tint); border-top-color: var(--blue);
+      animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } button { transition: none; } }
+    footer { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main aria-live="polite">
+    <section id="working">
+      <div class="mark"><div class="spin" aria-hidden="true"></div></div>
+      <h1>Removing your journal PIN…</h1>
+      <p>This takes a moment.</p>
+    </section>
+
+    <section id="ask" hidden>
+      <div class="mark" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+      </div>
+      <h1>Confirm your email</h1>
+      <p>Enter the email address of your EmpathOS account, the one this link was sent to.</p>
+      <form id="form">
+        <label for="email">Email address</label>
+        <input id="email" type="email" autocomplete="email" required>
+        <button type="submit">Remove my journal PIN</button>
+      </form>
+    </section>
+
+    <section id="done" hidden>
+      <div class="mark ok" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      </div>
+      <h1>Your journal PIN was removed</h1>
+      <p>Open EmpathOS on your phone. Your journal opens without a PIN now.</p>
+      <p class="small">To lock it again, open the journal, tap the menu and choose Lock Journal.</p>
+    </section>
+
+    <section id="failed" hidden>
+      <div class="mark bad" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 17h.01"/></svg>
+      </div>
+      <h1 id="failed-title">This link doesn't work</h1>
+      <p id="failed-text">It may have expired or been used already. In the app, tap Forgot PIN to get a new link.</p>
+    </section>
+
+    <footer>EmpathOS · Your journal entries are not changed by this. Only the PIN is removed.</footer>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js'
+    import { getAuth, isSignInWithEmailLink, signInWithEmailLink, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js'
+    import { getFirestore, doc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js'
+
+    const app = initializeApp({
+      apiKey: 'AIzaSyD9TX32riLAvqjtQjXrP6cNR0oHK80_VHE',
+      authDomain: 'empathos-b9b6e.firebaseapp.com',
+      projectId: 'empathos-b9b6e',
+      appId: '1:995411221177:web:018d2af7f87ad21f601968',
+    })
+    const auth = getAuth(app)
+    const db = getFirestore(app)
+    const params = new URLSearchParams(location.search)
+    const link = location.href
+    const show = (id) => {
+      for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id
+    }
+    const fail = (title, text) => {
+      if (title) document.getElementById('failed-title').textContent = title
+      if (text) document.getElementById('failed-text').textContent = text
+      show('failed')
+    }
+
+    async function removePin(email) {
+      show('working')
+      try {
+        const cred = await signInWithEmailLink(auth, email.trim(), link)
+        const wanted = params.get('uid')
+        if (wanted && wanted !== cred.user.uid) {
+          await signOut(auth)
+          return fail('This link is for another account', 'Open the link from the latest email the app sent you.')
+        }
+        // No PIN, and a note for the app to say so once.
+        await setDoc(doc(db, `users/${cred.user.uid}/private/journalLock`), { resetAt: serverTimestamp() })
+        await signOut(auth)
+        history.replaceState(null, '', location.pathname) // the link can't be used again anyway
+        show('done')
+      } catch (e) {
+        const code = e && e.code
+        if (code === 'auth/invalid-email' || code === 'auth/user-mismatch') {
+          fail("That email doesn't match", 'Use the email address the link was sent to, or ask for a new link from the app.')
+        } else if (code === 'auth/network-request-failed') {
+          fail('No connection', 'Check your internet connection, then open the link again.')
+        } else if (code === 'permission-denied') {
+          fail("We couldn't remove the PIN", 'This account can’t change a journal lock. Contact support if this keeps happening.')
+        } else {
+          fail()
+        }
+      }
+    }
+
+    if (!isSignInWithEmailLink(auth, link)) {
+      fail('This link doesn’t work', 'Open the link from the email the app sent you. If it’s old, tap Forgot PIN in the app to get a new one.')
+    } else if (params.get('email')) {
+      removePin(params.get('email'))
+    } else {
+      show('ask')
+      document.getElementById('form').addEventListener('submit', (ev) => {
+        ev.preventDefault()
+        removePin(document.getElementById('email').value)
+      })
+    }
+  </script>
+</body>
+</html>

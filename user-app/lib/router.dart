@@ -12,9 +12,11 @@ import 'features/call/rating_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/journal/entry_editor_screen.dart';
 import 'features/journal/journal_insights_screen.dart';
+import 'features/journal/entry_read_screen.dart';
 import 'features/journal/journal_list_screen.dart';
-import 'features/journal/sharing_screen.dart';
-import 'features/journal/speak_screen.dart';
+import 'features/journal/journal_search_screen.dart';
+import 'features/journal/journal_widgets.dart';
+import 'features/journal/pin_screen.dart';
 import 'features/notifications/notifications_screen.dart';
 import 'features/therapists/booking_screen.dart';
 import 'features/therapists/discover_screen.dart';
@@ -40,7 +42,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(sessionProvider, (_, next) => session.value = next, fireImmediately: true);
   ref.onDispose(session.dispose);
 
-  return GoRouter(
+  final router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/',
     refreshListenable: session,
@@ -106,21 +108,52 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: 'journal',
             builder: (_, _) => const JournalListScreen(),
             routes: [
+              GoRoute(path: 'new', builder: (_, _) => const EntryEditorScreen()),
+              GoRoute(path: 'search', builder: (_, _) => const JournalSearchScreen()),
               GoRoute(
-                path: 'new',
-                builder: (_, s) => EntryEditorScreen(spokenText: s.extra is SpokenDraft ? (s.extra! as SpokenDraft).text : null),
+                path: 'insights',
+                builder: (_, _) => const JournalInsightsScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'entries',
+                    builder: (_, s) => JournalSearchScreen(
+                      ids: (s.uri.queryParameters['ids'] ?? '').split(',').where((x) => x.isNotEmpty).toList(),
+                    ),
+                  ),
+                ],
               ),
-              GoRoute(path: 'speak', builder: (_, _) => const SpeakScreen()),
-              GoRoute(path: 'insights', builder: (_, _) => const JournalInsightsScreen()),
               GoRoute(
-                path: 'sharing',
-                builder: (_, s) => SharingScreen(therapistId: s.uri.queryParameters['therapist']),
+                path: 'lock/:mode',
+                builder: (_, s) => JournalGate(
+                  child: PinScreen(
+                    mode: PinMode.values.asNameMap()[s.pathParameters['mode']] ?? PinMode.set,
+                  ),
+                ),
               ),
-              GoRoute(path: ':jid', builder: (_, s) => EntryEditorScreen(entryId: s.pathParameters['jid']!)),
+              GoRoute(
+                path: ':jid',
+                builder: (_, s) => EntryReadScreen(entryId: s.pathParameters['jid']!),
+                routes: [
+                  GoRoute(path: 'edit', builder: (_, s) => EntryEditorScreen(entryId: s.pathParameters['jid']!)),
+                ],
+              ),
             ],
           ),
         ],
       ),
     ],
   );
+
+  // The journal PIN is asked every time the journal is opened (Journal spec,
+  // "Lock Journal"): leaving it locks it again.
+  void relock() {
+    final path = router.routerDelegate.currentConfiguration.uri.path;
+    if (!path.startsWith('/journal') && ref.read(journalUnlockedProvider)) {
+      ref.read(journalUnlockedProvider.notifier).state = false;
+    }
+  }
+
+  router.routerDelegate.addListener(relock);
+  ref.onDispose(() => router.routerDelegate.removeListener(relock));
+  return router;
 });

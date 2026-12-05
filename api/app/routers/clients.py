@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from .. import appointments as ap
 from .. import notebooks as nb
@@ -191,18 +191,44 @@ def client_detail(uid: str, p: Principal = Depends(verified_therapist)):
     }
 
 
-@router.get("/{uid}/journals/{jid}")
-def shared_journal(uid: str, jid: str, p: Principal = Depends(verified_therapist)):
-    """One shared journal entry, read-only. Needs an active share for exactly
-    this entry and this therapist."""
-    snap = db().collection("shares").document(share_id(uid, p.uid, "journal", jid)).get()
+def _shared_entry(uid: str, jid: str, tid: str) -> dict:
+    """The entry, if it is actively shared with this therapist (else 404)."""
+    snap = db().collection("shares").document(share_id(uid, tid, "journal", jid)).get()
     sh = snap.to_dict() if snap.exists else None
-    if not sh or sh.get("revokedAt") is not None or sh.get("therapistId") != p.uid or sh.get("userId") != uid:
+    if not sh or sh.get("revokedAt") is not None or sh.get("therapistId") != tid or sh.get("userId") != uid:
         raise HTTPException(404, "This entry isn't shared with you.")
     j = _journal(uid, jid)
     if not j:
         raise HTTPException(404, "This entry isn't shared with you.")
+    return {**j, "_share": sh}
+
+
+@router.get("/{uid}/journals/{jid}")
+def shared_journal(uid: str, jid: str, p: Principal = Depends(verified_therapist)):
+    """One shared journal entry, read-only. Needs an active share for exactly
+    this entry and this therapist. 'body' is the formatted text (bold, colours,
+    lists) when the client used any; 'photos' lists the entry's photos, each
+    read through the photo endpoint below."""
+    j = _shared_entry(uid, jid, p.uid)
+    sh = j["_share"]
     # Topics made from the current version only; emotions are never extracted.
     insights = topics.current_topics(j)
-    return {"id": jid, "title": _title(j), "text": j.get("text") or "", "createdAt": j.get("createdAt"),
+    photos = [{"id": x.get("id"), "w": x.get("w"), "h": x.get("h")}
+              for x in (j.get("photos") or []) if isinstance(x, dict) and x.get("id")]
+    return {"id": jid, "title": _title(j), "text": j.get("text") or "", "body": j.get("body") or None,
+            "photos": photos, "createdAt": j.get("createdAt"),
             "editedAt": j.get("editedAt"), "sharedAt": sh.get("sharedAt"), "insights": insights}
+
+
+@router.get("/{uid}/journals/{jid}/photos/{pid}")
+def shared_journal_photo(uid: str, jid: str, pid: str, p: Principal = Depends(verified_therapist)):
+    """One photo of a shared entry (JPEG), only while the entry is shared."""
+    j = _shared_entry(uid, jid, p.uid)
+    if not any(isinstance(x, dict) and x.get("id") == pid for x in (j.get("photos") or [])):
+        raise HTTPException(404, "That photo isn't part of this entry.")
+    snap = (db().collection("users").document(uid).collection("journals").document(jid)
+            .collection("photos").document(pid).get())
+    data = (snap.to_dict() or {}).get("data") if snap.exists else None
+    if not isinstance(data, (bytes, bytearray)):
+        raise HTTPException(404, "That photo isn't available yet.")
+    return Response(bytes(data), media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
