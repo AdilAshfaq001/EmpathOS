@@ -13,11 +13,13 @@ os.environ["LIVEKIT_API_KEY"] = "APIunittest"
 os.environ["LIVEKIT_API_SECRET"] = "unit-test-secret-" + "x" * 32
 os.environ["RUN_SCHEDULER"] = "false"
 os.environ["GEMINI_API_KEY"] = ""  # unit tests never call Gemini; tests that need topics use a fake
+os.environ["DEEPGRAM_API_KEY"] = "dg-unit-test-key"  # never sent anywhere: voice tests use a fake Deepgram
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import firebase, keys, topics, video  # noqa: E402
+from app.routers import voice  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.main import app  # noqa: E402
 from app.slots import TZ  # noqa: E402
@@ -148,4 +150,5 @@ def world():
     firebase.use_test_backends(None, None)
     video.set_backend(None)
     topics.set_backend(None)
+    voice.set_backend(None)
     keys.clear_cache()

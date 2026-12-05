@@ -512,26 +512,20 @@ void main() {
       await _frames(tester);
       expect(find.text('Start talking. Your words appear here.'), findsOneWidget);
       app.speech.say('I thought the mock exam would go worse.');
-      app.speech.hear('then ammi called');
+      app.speech.hear('Then Ammi called');
       await _frames(tester);
       final words = tester.widget<RichText>(
         find.descendant(of: find.byKey(const Key('spoken-words')), matching: find.byType(RichText)),
       );
-      expect(words.text.toPlainText(), 'I thought the mock exam would go worse. then ammi called');
+      expect(words.text.toPlainText(), 'I thought the mock exam would go worse. Then Ammi called');
       await tester.tap(find.text('Add to entry'));
       await _frames(tester);
       expect(app.speech.log.last, 'stop');
-      expect(_textOf(tester, 'entry-text').text, 'I thought the mock exam would go worse. Then ammi called.');
+      expect(_textOf(tester, 'entry-text').text, 'I thought the mock exam would go worse. Then Ammi called');
       expect(app.consents.usedVoice.value, isTrue);
       await tester.tap(find.byKey(const Key('save-entry')));
       await _frames(tester);
       expect(app.journalRepo.entry('new1')!.source, 'voice');
-    });
-
-    testWidgets('people who have spoken before get the speech models loaded as the editor opens', (tester) async {
-      final app = TestApp(usedVoice: true);
-      await app.open(tester, '/journal/new');
-      expect(app.speech.log, ['prepare']);
     });
 
     testWidgets('pause and resume', (tester) async {
@@ -554,11 +548,11 @@ void main() {
       expect(find.text('EmpathOS needs the microphone to hear you'), findsOneWidget);
     });
 
-    testWidgets("a phone that can't run the speech models says so", (tester) async {
+    testWidgets("when voice can't connect (offline, for example) it says so", (tester) async {
       await TestApp(speechAvailable: false).open(tester, '/journal/new');
       await tester.tap(find.byKey(const Key('voice-entry')));
       await _frames(tester);
-      expect(find.text("Voice isn't available on this phone"), findsOneWidget);
+      expect(find.text("Voice isn't available right now"), findsOneWidget);
     });
   });
 

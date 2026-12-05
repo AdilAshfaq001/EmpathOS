@@ -36,8 +36,8 @@ comes in a later phase.
   - share any entry with a therapist who accepted you, and stop sharing at any time;
   - Insights: entries this year, streaks, words written, this week's topics and what seemed to help;
   - lock the journal with a PIN (reset by an emailed link), and export entries as PDFs.
-- **Speak a journal entry:** speech is turned into text **on the phone** while you talk (sherpa-onnx). The audio is
-  never saved or uploaded, and you check and fix the text before anything is saved.
+- **Speak a journal entry:** speech is turned into text **while you talk** (Deepgram Nova-3, streamed through the
+  backend, which holds the key). The audio is never saved, and you check and fix the text before anything is saved.
 - **In-app notifications** for booking changes.
 
 ### For therapists (web portal)
@@ -85,9 +85,9 @@ flowchart LR
 
 | Part | Folder | Technology |
 |---|---|---|
-| Android app | [`user-app/`](user-app) | Flutter, Riverpod, go_router, livekit_client, sherpa-onnx |
+| Android app | [`user-app/`](user-app) | Flutter, Riverpod, go_router, livekit_client, record, web_socket_channel |
 | Therapist and admin portal | [`therapist-portal/`](therapist-portal) | React 19, Vite, React Router, TipTap, livekit-client |
-| Backend | [`api/`](api) | Python, FastAPI, Firebase Admin, APScheduler, cryptography, pyotp, google-genai |
+| Backend | [`api/`](api) | Python, FastAPI, Firebase Admin, APScheduler, cryptography, pyotp, google-genai, websockets (Deepgram) |
 | Database and sign-in | [`firebase/`](firebase) | Firebase Authentication, Cloud Firestore, security rules |
 
 Everything runs on free tiers: the Firebase Spark plan, LiveKit Cloud and Google AI Studio.
@@ -168,8 +168,7 @@ Details:
 
 ## Acknowledgements
 
-- Speech recognition: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). Its English streaming zipformer and
-  punctuation models are bundled under the Apache-2.0 licence.
+- Speech to text: [Deepgram](https://deepgram.com) (Nova-3, live streaming).
 - Video: [LiveKit](https://livekit.io).
 - Journal topics: Google Gemini.
 

@@ -10,6 +10,7 @@ livekit-api==0.8.*
 livekit==1.*  # rtc SDK: sim_client join and the live system tests (real participants)
 apscheduler==3.10.*
 google-genai==3.*  # journal topics (Gemini)
+websockets==17.*  # journal voice: the live link to Deepgram
 tzdata
 
 # dev / tests

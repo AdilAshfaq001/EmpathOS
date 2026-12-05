@@ -20,13 +20,17 @@ something differently. Part 2 lists what the spec doesn't cover but the build ha
   phone".
   - Why: the user wanted to choose the place. The picker opens where they saved last time, or in Documents the first
     time. Android 11 and later won't let an app use the Download folder itself, only folders inside it.
-- **Voice turns speech into text on the phone (sherpa-onnx), with the words appearing live in a panel in the
+- **Voice uses Deepgram's live speech to text (Nova-3, English), with the words appearing live in a panel in the
   editor.** The spec only points to FR7.2–FR7.4.
-  - Why: the audio never leaves the phone and is never stored, it works offline, and it costs nothing.
-  - Trade-off: it is less accurate with accents and Urdu names, so the text is always editable before saving. The
-    model takes about 20 seconds to load on the test tablet, so it loads ahead of time.
-- **No voice notice.** The journal privacy notice covers voice instead.
-  - Why: voice is now just a panel in the editor, and the audio stays on the phone.
+  - How: the app streams the microphone while the user speaks to the EmpathOS backend, which relays it to Deepgram
+    and sends the words back. The Deepgram key is only on the backend, never in the app.
+  - Why: words appear while speaking, with punctuation, and it handles accents better than a model small enough to
+    run on the phone. The app is also about 75 MB smaller.
+  - Trade-off: voice needs the internet. Offline, the panel says voice isn't available right now. The text is
+    always editable before saving.
+- **No separate voice notice.** The journal privacy notice has a line about voice instead.
+  - Why: voice is just a panel in the editor. The line says the voice goes through EmpathOS to Deepgram, isn't kept,
+    and Deepgram is asked not to use it to improve its service.
 - **Topics are not shown on each entry.** They appear only in Insights ("Things you wrote about") and to the
   therapist.
   - Why: the spec's entry screens have no topic chips.

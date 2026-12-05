@@ -857,7 +857,7 @@ class FakeSpeechEngine implements SpeechEngine {
   @override
   Future<Transcript> stop() async {
     log.add('stop');
-    if (heard.partial.isNotEmpty) say(tidySentence(heard.partial));
+    if (heard.partial.isNotEmpty) say(heard.partial);
     return heard;
   }
 

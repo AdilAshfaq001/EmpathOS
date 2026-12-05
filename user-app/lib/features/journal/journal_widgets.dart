@@ -90,10 +90,16 @@ class JournalNoticePage extends ConsumerWidget {
                     "Google's AI service. $geminiDataLine",
                   ),
                   point(
+                    Icons.mic_none,
+                    'If you speak an entry, your voice is sent through EmpathOS to Deepgram, a speech-to-text '
+                    "service, to turn it into words while you talk. The recording isn't kept, and Deepgram is asked "
+                    'not to use it to improve its service.',
+                  ),
+                  point(
                     Icons.delete_outline,
                     'You can delete any entry. It is removed straight away, with its photos.',
                   ),
-                  point(Icons.translate, 'Write in English.'),
+                  point(Icons.translate, 'Write or speak in English.'),
                   const SizedBox(height: 4),
                   Container(
                     padding: const EdgeInsets.all(14),

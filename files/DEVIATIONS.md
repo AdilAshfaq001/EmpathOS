@@ -26,9 +26,9 @@ What we built differently from `files/EmpathOS Product & Technical Design Docume
   - Why: deleting an entry then removes its topics in the same write, even offline (FR7.7). It also needs fewer Firestore reads on the free plan.
 - **Offline entries use Firestore's own offline storage, not an encrypted Hive/SQLCipher store** (section 6, "Device").
   - Why: Firestore already saves writes on the phone and uploads them later. Entry ids are made on the phone, so a retry never creates a duplicate (FR7.8, FR7.9). This needs no extra package or sync code.
-- **Voice entries are turned into text on the phone (sherpa-onnx), not by Google Cloud Speech-to-Text through `POST /journals/transcribe`** (sections 3.9, 5.8, 7.1).
-  - Why: the audio never leaves the phone and is never saved, which is stronger than "deleted after transcription" (FR7.4). It also costs nothing and works offline.
-  - Trade-off: it is less accurate with accents and Urdu names, so the client always checks and fixes the text before saving (FR7.3). The model takes about 20 s to load on the test tablet, so it loads once, ahead of time.
+- **Voice entries are turned into text by Deepgram (Nova-3) streamed live through a backend WebSocket (`/journals/listen`), not by Google Cloud Speech-to-Text through `POST /journals/transcribe`** (sections 3.9, 5.8, 7.1).
+  - Why: the words appear while the client talks, instead of after a recording is uploaded. The backend relays the audio as it arrives and keeps none of it, so nothing has to be deleted afterwards (FR7.4). The Deepgram key stays on the backend.
+  - Trade-off: voice needs an internet connection. The client still checks and fixes the text before saving (FR7.3).
 - **Gemini uses a free Google AI Studio key.**
   - Why: the project has to cost nothing. On the free tier Google may use the text sent to it, so the privacy notice says this, and only demo entries should be used.
 

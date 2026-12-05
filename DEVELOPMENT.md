@@ -29,9 +29,10 @@ firebase.json       Firebase CLI config (rules + hosting)
    .venv\Scripts\activate          # Windows
    pip install -r requirements.txt
    ```
-   `api/.env` holds the LiveKit secret, the `MASTER_KEY` and the `GEMINI_API_KEY` (journal topics; without it,
-   entries simply wait for topics). **Back up `MASTER_KEY` offline**: if it's lost, every notebook and credential
-   file becomes unreadable. See `api/.env.example`. The Gemini key stays in `api/.env` only, never in the apps.
+   `api/.env` holds the LiveKit secret, the `MASTER_KEY`, the `GEMINI_API_KEY` (journal topics; without it,
+   entries simply wait for topics) and the `DEEPGRAM_API_KEY` (spoken journal entries; without it, voice says it
+   isn't available). **Back up `MASTER_KEY` offline**: if it's lost, every notebook and credential
+   file becomes unreadable. See `api/.env.example`. The Gemini and Deepgram keys stay in `api/.env` only, never in the apps.
 3. **Deploy Firestore rules** (from the repo root):
    ```bash
    firebase login
@@ -65,13 +66,14 @@ call, a star rating afterwards, and in-app notifications (push comes later).
 It also has the **journal**: a one-time privacy notice, writing, editing and deleting entries (also offline; they
 upload by themselves later, once each), topics found by Gemini (stressors and events, no emotions), sharing entries
 with a therapist who accepted the client (and stopping), a Sharing screen and weekly Journal insights. Entries can
-also be **spoken**: the speech becomes text on the tablet itself (sherpa-onnx; no audio is saved or uploaded), and the
-client checks and fixes the text before saving.
+also be **spoken**: the speech becomes text while the client talks, and the client checks and fixes the text before
+saving.
 
-The speech models are bundled in `user-app/assets/speech/` (about 75 MB, Apache-2.0): the streaming English zipformer
-`sherpa-onnx-streaming-zipformer-en-2023-06-26` (int8) and `sherpa-onnx-online-punct-en-2024-08-06` (int8). The first
-use unpacks them to the app's private folder; loading takes about 20 s on the test tablet, so the app loads them once
-and early. To change models, replace the files and bump `SherpaSpeechEngine.modelVersion`.
+Voice uses Deepgram's live speech to text (Nova-3, English). The app streams the microphone (16 kHz, 16-bit mono PCM)
+over a WebSocket to the backend's `/journals/listen`, which checks the Firebase ID token and relays the audio to
+Deepgram with `DEEPGRAM_API_KEY`. The words come back as they are heard. The key never reaches the app, no audio is
+saved, and Deepgram is asked not to use it for training (`mip_opt_out`). Without the key, or offline, the voice panel
+says voice isn't available right now.
 
 The companion and the full Safety Hub come later; during calls the Safety Hub button offers Rescue 1122 and Police 15.
 A full description of what is built is in `IMPLEMENTED.md`; changes from the design document are in `files/DEVIATIONS.md`.
@@ -130,7 +132,7 @@ From Git Bash the path starts with `e:` and Vitest reports "failed to find the c
 
 The system tests create throwaway `sys-*@example.com` and `e2e-*@example.com` accounts and delete everything
 they made at the end, even after a failure. They need deployed rules, `api/serviceAccount.json` and the LiveKit
-keys in `api/.env` (test_05 and test_06 also need `GEMINI_API_KEY`). Six parts, about 30 minutes in all (most of it
+keys in `api/.env` (test_05 and test_06 also need `GEMINI_API_KEY`; test_06 also needs `DEEPGRAM_API_KEY` and uses Deepgram credit). Six parts, about 30 minutes in all (most of it
 network round trips to Firebase, and building the app):
 
 - `test_01`: onboarding, 2FA, credentials, admin review, profile and hours, booking, suspension (`scripts/e2e_check.py`).
@@ -233,5 +235,5 @@ Android app's analysis exists. Guidance is a later milestone.
 | A10 Journal: privacy notice, list, search, write, edit, delete, offline with "Waiting to upload" | Done |
 | Journal topics from Gemini (stressors and events), "Based on an earlier version" after edits | Done |
 | A16 Sharing: share switch per entry, Sharing screen, stop and share again; A12 Journal insights | Done |
-| Voice journal entries: speech to text on the device (sherpa-onnx), check and fix, then save | Done |
+| Voice journal entries: live speech to text (Deepgram Nova-3, through the backend), check and fix, then save | Done |
 | Companion, Safety Hub, Wellness Hub, guidance | Later |

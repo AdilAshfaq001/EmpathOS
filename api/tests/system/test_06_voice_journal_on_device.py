@@ -1,6 +1,6 @@
 """A spoken journal entry on a real device (design doc v2, section 3.9, FR7.2–7.4),
-with the real on-device speech engine (sherpa-onnx), the real Firebase project,
-a real backend process and Gemini.
+with the real speech engine (Deepgram Nova-3, streamed through the backend), the
+real Firebase project, a real backend process and Gemini. It uses Deepgram credit.
 
 The app (user-app/integration_test/voice_journal_test.dart) signs in, reads the
 journal notice and the notice about speaking, and "speaks" an entry: a test
@@ -11,7 +11,7 @@ grants the microphone, pushes the recording, then checks Firestore: the entry is
 text with source "voice", and gets Gemini's topics; no audio file is left in
 the app's storage.
 
-Needs Flutter (on PATH, or FLUTTER_ROOT), adb, a device and GEMINI_API_KEY in api/.env.
+Needs Flutter (on PATH, or FLUTTER_ROOT), adb, a device, and GEMINI_API_KEY and DEEPGRAM_API_KEY in api/.env.
 
 Run from api/:   .venv\\Scripts\\python -m pytest tests/system/test_06_voice_journal_on_device.py -v -s
 """
@@ -35,6 +35,7 @@ from tests.system.test_04_app_on_device import (  # noqa: F401 (device and backe
 pytestmark = [
     pytest.mark.system,
     pytest.mark.skipif(not get_settings().gemini_api_key, reason="GEMINI_API_KEY isn't set in api/.env"),
+    pytest.mark.skipif(not get_settings().deepgram_api_key, reason="DEEPGRAM_API_KEY isn't set in api/.env"),
 ]
 
 RECORDING = Path(__file__).parent / "data" / "spoken_entry.wav"
@@ -85,7 +86,7 @@ def test_spoken_entry_on_device(live, device, backend):
         run.wait("listening", 3 * 60)
         first = int(run.wait("first-words", 4 * 60))
         caught_up = float(run.wait("caught-up", 4 * 60))
-        print(f"  first words after {first / 1000:.1f} s (the models load the first time); "
+        print(f"  first words after {first / 1000:.1f} s (including connecting); "
               f"all words {caught_up:.1f} s after the recording ended")
         heard = run.wait("heard", 2 * 60)
         print("  heard:", heard)

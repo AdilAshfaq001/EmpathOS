@@ -47,7 +47,6 @@ dependencies:
   wakelock_plus: ^1.7.0
   intl: ^0.20.3
   url_launcher: ^6.3.3
-  sherpa_onnx: 2.0.3
   record: ^6.2.1
   path_provider: ^2.1.6
   image_picker: ^1.2.4
@@ -55,6 +54,7 @@ dependencies:
   pdf: ^3.12.0
   share_plus: ^13.3.1
   crypto: ^3.0.8
+  web_socket_channel: ^3.0.3
 
 dev_dependencies:
   flutter_test:
@@ -81,11 +81,7 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # On-device speech to text for spoken journal entries (sherpa-onnx, Apache-2.0):
-  # streaming zipformer en 2023-06-26 (int8) and the English punctuation + casing model.
   assets:
-    - assets/speech/asr/
-    - assets/speech/punct/
     # Nunito (SIL OFL 1.1, see assets/fonts/OFL.txt): the journal's typeface, also embedded in exported PDFs.
     - assets/fonts/
 

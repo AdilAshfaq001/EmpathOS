@@ -356,8 +356,8 @@ class PromptCard extends StatelessWidget {
 // ---------------------------------------------------------------- Voice
 enum _Voice { starting, denied, unavailable, listening, paused, finishing, nothing }
 
-/// Voice entry (Journal spec; FR7.2–7.4): speech becomes text on the phone
-/// while the client talks. Add to entry puts the words in the editor, where
+/// Voice entry (Journal spec; FR7.2–7.4): speech becomes text while the client
+/// talks (streamed through the backend to Deepgram). Add to entry puts the words in the editor, where
 /// they can be fixed; nothing is saved until Save. The audio is never kept.
 class VoicePanel extends ConsumerStatefulWidget {
   const VoicePanel({super.key, required this.onWords, required this.onClose});
@@ -410,7 +410,7 @@ class _VoicePanelState extends ConsumerState<VoicePanel> {
     }
     if (!mounted) return;
     try {
-      await _engine.start(); // listening at once, even while the models load
+      await _engine.start(); // listening at once, even while it connects
     } on Object catch (e) {
       debugPrint('microphone unavailable: $e');
       if (mounted) setState(() => _phase = _Voice.unavailable);
@@ -512,8 +512,8 @@ class _VoicePanelState extends ConsumerState<VoicePanel> {
         ],
       ),
       _Voice.unavailable => _problem(
-        "Voice isn't available on this phone",
-        'You can type your entry instead.',
+        "Voice isn't available right now",
+        'Check your internet connection and try again, or type your entry instead.',
         const [],
       ),
       _Voice.nothing => _problem(

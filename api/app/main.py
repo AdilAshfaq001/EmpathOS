@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import get_settings
 from . import appointments as appointments_logic
 from . import topics
-from .routers import admin, appointments, auth_mfa, clients, journals, notebooks, profile, therapists, users, webhooks
+from .routers import admin, appointments, auth_mfa, clients, journals, notebooks, profile, therapists, users, voice, webhooks
 
 log = logging.getLogger("empathos")
 
@@ -55,6 +55,7 @@ app.include_router(appointments.router)
 app.include_router(notebooks.router)
 app.include_router(clients.router)
 app.include_router(journals.router)
+app.include_router(voice.router)
 app.include_router(admin.router)
 app.include_router(webhooks.router)
 

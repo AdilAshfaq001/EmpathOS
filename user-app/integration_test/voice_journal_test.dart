@@ -1,5 +1,5 @@
 // End to end on a real Android device: speaking a journal entry (section 3.9,
-// FR7.2–7.4) with the real on-device speech engine (sherpa-onnx). A test can't
+// FR7.2–7.4) with the real speech engine (Deepgram, through the backend). A test can't
 // talk into the microphone, so a recording plays through the same path
 // instead: 100 ms of 16 kHz PCM at a time, in real time, then quiet.
 //
@@ -14,7 +14,8 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:empathos_app/firebase_options.dart';
 import 'package:empathos_app/main.dart';
-import 'package:empathos_app/speech/sherpa_engine.dart';
+import 'package:empathos_app/config.dart';
+import 'package:empathos_app/speech/deepgram_engine.dart';
 import 'package:empathos_app/state/providers.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -108,7 +109,9 @@ void main() {
     final ext = await getExternalStorageDirectory();
     final pcm = _pcm(await File('${ext!.path}/e2e/spoken_entry.wav').readAsBytes());
     var played = DateTime.now();
-    final engine = SherpaSpeechEngine(
+    final engine = DeepgramSpeechEngine(
+      url: DeepgramSpeechEngine.socketUrl(apiUrl),
+      token: () async => FirebaseAuth.instance.currentUser?.getIdToken(),
       audioInput: () async {
         played = DateTime.now();
         return _speak(pcm);
@@ -127,7 +130,7 @@ void main() {
     await _see(tester, find.text('Listening'), 'listening');
     _mark('listening');
 
-    // Words appear while it "speaks" (after the models load, the first time).
+    // Words appear while it "speaks".
     await _see(tester, find.textContaining('mock exam', findRichText: true), 'the first words', seconds: 150);
     final firstWords = DateTime.now().difference(played);
     _mark('first-words ${firstWords.inMilliseconds}');

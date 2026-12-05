@@ -93,11 +93,6 @@ class _EditorState extends ConsumerState<_Editor> {
     _filled = _isNew;
     _title.addListener(_changed);
     _body.addListener(_changed);
-    // For people who speak entries: load the speech models now (slow on a
-    // weak phone), so the microphone is quick.
-    ref.listenManual(usedVoiceProvider, (_, next) {
-      if (next.valueOrNull == true) unawaited(ref.read(speechEngineProvider).prepare().catchError((Object _) {}));
-    }, fireImmediately: true);
     // Whether the prompts notice was accepted, ready before Generate prompt is tapped.
     ref.listenManual(promptsNoticeProvider, (_, _) {}, fireImmediately: true);
   }

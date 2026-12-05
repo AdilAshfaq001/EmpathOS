@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     gemini_models: str = "gemini-2.5-flash,gemini-3.5-flash-lite,gemini-3.8-flash"
     journal_sweep_minutes: int = 5
 
+    # Journal voice entries: live speech to text with Deepgram (Nova-3), relayed by the
+    # backend so the key never reaches the app. Empty: voice entry says it's unavailable.
+    deepgram_api_key: str = ""
+
     # TOTP lockout
     mfa_max_failures: int = 5
     mfa_lock_minutes: int = 5

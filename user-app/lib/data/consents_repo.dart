@@ -20,8 +20,7 @@ abstract class ConsentsRepository {
   Stream<bool> watchPromptsNotice(String uid);
   Future<void> acceptPromptsNotice(String uid);
 
-  /// Whether the client has spoken an entry before (then the speech model is
-  /// loaded as soon as the editor opens).
+  /// Whether the client has spoken an entry before.
   Stream<bool> watchUsedVoice(String uid);
   Future<void> markUsedVoice(String uid);
 }

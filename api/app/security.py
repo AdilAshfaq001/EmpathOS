@@ -53,16 +53,28 @@ def _forbidden(msg="You don't have access to this."):
     return HTTPException(status.HTTP_403_FORBIDDEN, msg)
 
 
-def _decode(request: Request) -> dict:
-    header = request.headers.get("Authorization", "")
-    if not header.startswith("Bearer "):
-        raise _unauthorized()
+def _verify(token: str) -> dict:
     try:
-        return fb_auth().verify_id_token(header[7:], check_revoked=True, clock_skew_seconds=TOKEN_CLOCK_SKEW_SECONDS)
+        return fb_auth().verify_id_token(token, check_revoked=True, clock_skew_seconds=TOKEN_CLOCK_SKEW_SECONDS)
     except fb_auth().RevokedIdTokenError:
         raise _unauthorized("Your session was ended. Please sign in again.")
     except Exception:
         raise _unauthorized()
+
+
+def _decode(request: Request) -> dict:
+    header = request.headers.get("Authorization", "")
+    if not header.startswith("Bearer "):
+        raise _unauthorized()
+    return _verify(header[7:])
+
+
+def bearer_principal(authorization: str) -> Principal:
+    """Who an `Authorization: Bearer <ID token>` header belongs to, for routes that
+    can't use a dependency on Request (WebSockets). Raises 401 like the others."""
+    if not authorization.startswith("Bearer "):
+        raise _unauthorized()
+    return _principal(_verify(authorization[7:]))
 
 
 def _principal(claims: dict) -> Principal:

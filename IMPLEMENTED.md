@@ -269,15 +269,16 @@ mockups: a warm paper background, white cards, Nunito type, a steel-blue accent 
     styled prompt line, with the cursor under it;
   - nothing to go on: "Couldn't generate a prompt. Write more content or add a photo."; offline, it says so.
 - **Voice entry** (FR7.2–7.4): a panel in the editor.
-  - **The speech becomes text on the tablet itself** (sherpa-onnx, open source), while the client talks. The audio is
-    never saved and never uploaded.
+  - **The speech becomes text while the client talks**: the app streams the microphone to the backend, which relays
+    it to Deepgram (Nova-3, English) and sends the words back. The Deepgram key stays on the backend, and the audio
+    is never saved.
   - "Listening" with a timer (up to 10 minutes), the words appearing live, **Pause/Resume**, and **Add to entry**,
     which puts the words in at the cursor to check and fix before saving. The entry is saved with
     `source: 'voice'`.
-  - **Models:** a streaming English model (about 70 MB) and a punctuation model (7 MB), bundled with the app. Loading
-    takes about 20 seconds on the test tablet, so for people who have used voice before they start loading when the
-    editor opens; the microphone starts at once anyway and the words appear once the models are ready.
-  - Microphone refused (Open settings), nothing heard (Try again) and phones that can't run the models are handled.
+  - **Connecting:** the microphone starts at once; what is said while the connection opens is held and sent as soon
+    as it's open, so the first words count. Deepgram adds punctuation and capitals.
+  - Microphone refused (Open settings), nothing heard (Try again) and no connection ("Voice isn't available right
+    now") are handled.
 - **Insights:** tiles for **Entries this year**, **Current streak**, **Longest streak** (consecutive days with an
   entry) and **Words written**; a **This week** card with dots for the days written, the things written about (from
   Gemini's topics) and **"Something that seemed to help"** (one Gemini sentence about the week, with **See entries**);

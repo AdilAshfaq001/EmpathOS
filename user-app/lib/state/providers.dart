@@ -16,7 +16,7 @@ import '../data/notifications_repo.dart';
 import '../data/therapists_repo.dart';
 import '../features/call/call_session.dart';
 import '../features/call/media.dart';
-import '../speech/sherpa_engine.dart';
+import '../speech/deepgram_engine.dart';
 import '../speech/speech_engine.dart';
 
 // ---------------------------------------------------------------- services
@@ -60,11 +60,14 @@ final callSessionFactoryProvider = Provider<CallSessionFactory>((ref) {
   return (aid) => LiveKitCallSession(aid, repo);
 });
 
-/// Speech to text for spoken journal entries, on the phone. One for the app's
-/// lifetime: loading the models takes a while on a slow phone, so they're
-/// loaded once (and warmed up when the editor opens, for people who speak).
+/// Speech to text for spoken journal entries: Deepgram, streamed through the
+/// backend (the Deepgram key stays there). One for the app's lifetime.
 final speechEngineProvider = Provider<SpeechEngine>((ref) {
-  final engine = SherpaSpeechEngine();
+  final auth = ref.watch(firebaseAuthProvider);
+  final engine = DeepgramSpeechEngine(
+    url: DeepgramSpeechEngine.socketUrl(apiUrl),
+    token: () async => auth.currentUser?.getIdToken(),
+  );
   ref.onDispose(engine.dispose);
   return engine;
 });
@@ -182,13 +185,6 @@ final promptsNoticeProvider = StreamProvider<bool>((ref) {
   final uid = ref.watch(clientUidProvider);
   if (uid == null) return Stream.value(false);
   return ref.watch(consentsRepoProvider).watchPromptsNotice(uid);
-});
-
-/// The client has spoken an entry before.
-final usedVoiceProvider = StreamProvider<bool>((ref) {
-  final uid = ref.watch(clientUidProvider);
-  if (uid == null) return Stream.value(false);
-  return ref.watch(consentsRepoProvider).watchUsedVoice(uid);
 });
 
 /// The journal lock (null or off: no PIN).
