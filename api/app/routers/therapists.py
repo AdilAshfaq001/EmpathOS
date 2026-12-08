@@ -2,17 +2,20 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from .. import audit, crypto, filestore
+from .. import appointments as ap
+from .. import audit, crypto, filestore, reliability
 from ..config import get_settings
 from ..firebase import SERVER_TIMESTAMP, db, fb_auth
 from ..keys import get_data_key
-from ..security import DRAFT, NEEDS_INFO, SUBMITTED, Principal, therapist
+from ..security import DRAFT, NEEDS_INFO, SUBMITTED, VERIFIED, Principal, app_user, therapist
+from ..slots import slot_booked
+from .profile import agreed_to_rules
 
 router = APIRouter(prefix="/therapists", tags=["therapists"])
 
@@ -230,6 +233,7 @@ def submit_credentials(body: SubmitIn, p: Principal = Depends(therapist)):
     tref = db().collection("therapists").document(p.uid)
     case_ref = tref.collection("credentials").document()
     key = get_data_key(p.uid)
+    cnic_hash = reliability.link_identity(p.uid, body.cnic)  # a suspension follows the person, not the account
     batch = db().batch()
     batch.set(
         case_ref,
@@ -238,6 +242,7 @@ def submit_credentials(body: SubmitIn, p: Principal = Depends(therapist)):
             "fields": fields.model_dump(),
             "cnicEncrypted": crypto.encrypt_text(key, body.cnic, f"cnic:{case_ref.path}"),
             "cnicMasked": mask_cnic(body.cnic),
+            "cnicHash": cnic_hash,
             "fileIds": {k: v["id"] for k, v in files.items()},
             "status": SUBMITTED,
             "submittedAt": SERVER_TIMESTAMP,
@@ -253,3 +258,42 @@ def submit_credentials(body: SubmitIn, p: Principal = Depends(therapist)):
     batch.commit()
     audit.log(p, "Submitted credentials", "therapist", p.uid, p.name, extra={"documents": len(files)})
     return {"caseId": case_ref.id, "status": SUBMITTED}
+
+
+# ---------------------------------------------------------------- taking bookings
+def not_bookable(t: dict | None, at: datetime) -> str | None:
+    """Why a client can't send this therapist a new request, or None."""
+    if not t or t.get("verificationStatus") != VERIFIED or not t.get("published"):
+        return "This therapist isn't taking bookings."
+    if not (t.get("profile") or {}).get("sessionFee") or not agreed_to_rules(t) or reliability.paused(t, at):
+        return "This therapist isn't taking new bookings right now."
+    return None
+
+
+FREE_AROUND = timedelta(hours=24)
+
+
+@router.get("/free-around")
+def free_around(at: datetime, exclude: str = "", p: Principal = Depends(app_user)):
+    """Other therapists with an open time within a day of `at`, closest first. Shown
+    when a therapist cancels or misses a session (policy section 7)."""
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    now = ap.now()
+    out = []
+    for snap in db().collection("therapists").where("published", "==", True).stream():
+        t = snap.to_dict()
+        if snap.id == exclude or not_bookable(t, now):
+            continue
+        best = None
+        for s in (snap.reference.collection("availability").where("start", ">=", max(now, at - FREE_AROUND))
+                  .where("start", "<=", max(now, at) + FREE_AROUND).stream()):
+            d = s.to_dict()
+            if d["start"] > now and not slot_booked(d) and (best is None or abs(d["start"] - at) < abs(best["start"] - at)):
+                best = {"slotId": s.id, "start": d["start"], "end": d["end"]}
+        if best:
+            prof = t["profile"]
+            out.append({"therapistId": snap.id, "name": prof.get("fullName", ""), "title": prof.get("title", ""),
+                        "fee": prof["sessionFee"], **best})
+    out.sort(key=lambda r: abs(r["start"] - at))
+    return {"therapists": out[:5]}

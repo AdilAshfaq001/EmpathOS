@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../../ui/format.dart';
+import '../../ui/icons.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import 'notification_text.dart';
@@ -28,18 +29,9 @@ class NotificationsScreen extends ConsumerWidget {
             }),
           ],
           data: (items) => items.isEmpty
-              ? const [EmptyState(icon: Icons.notifications_none, text: 'No notifications yet.')]
+              ? const [EmptyState(icon: Ic.bell, text: 'No notifications yet')]
               : [
-                  Card(
-                    child: Column(
-                      children: [
-                        for (final (i, n) in items.indexed) ...[
-                          if (i > 0) const Divider(height: 1),
-                          _Item(n, now: now),
-                        ],
-                      ],
-                    ),
-                  ),
+                  RowCard([for (final n in items) _Item(n, now: now)]),
                 ],
         ),
       ],
@@ -54,13 +46,11 @@ class _Item extends ConsumerWidget {
   final DateTime now;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ListTile(
-        leading: Icon(notificationIcon(n.type), color: AppColors.primary),
-        title: Text(
-          notificationText(n),
-          style: TextStyle(fontWeight: n.unread ? FontWeight.w700 : FontWeight.w400, fontSize: 15),
-        ),
-        subtitle: n.createdAt == null ? null : Text(fmtAgo(n.createdAt!, now)),
+  Widget build(BuildContext context, WidgetRef ref) => ListRow(
+        leading: IconTile(notificationIcon(n.type)),
+        title: notificationText(n),
+        subtitle: n.createdAt == null ? null : fmtAgo(n.createdAt!, now),
+        bold: n.unread,
         trailing: n.unread
             ? Semantics(
                 label: 'Unread',
@@ -70,7 +60,7 @@ class _Item extends ConsumerWidget {
                   decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
                 ),
               )
-            : null,
+            : const SizedBox(width: 10),
         onTap: () {
           if (n.unread) ref.read(notificationsRepoProvider).markRead(n.id).ignore();
           final target = notificationTarget(n);

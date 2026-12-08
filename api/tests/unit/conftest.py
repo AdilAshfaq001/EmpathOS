@@ -18,7 +18,8 @@ os.environ["DEEPGRAM_API_KEY"] = "dg-unit-test-key"  # never sent anywhere: voic
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import firebase, keys, topics, video  # noqa: E402
+from app import appointments, firebase, keys, topics, video  # noqa: E402
+from app import booking_rules as rules  # noqa: E402
 from app.routers import voice  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.main import app  # noqa: E402
@@ -67,6 +68,19 @@ class FakeVideo:
         self.rooms.get(video.room_name(aid), set()).discard(identity)
 
 
+class Clock:
+    """The backend's clock, which tests can stop and move. Starts at the real time,
+    on a whole minute so slot times are exact."""
+
+    def __init__(self, monkeypatch):
+        self.at = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        monkeypatch.setattr(appointments, "now", lambda: self.at)
+
+    def go(self, to: datetime | None = None, **delta):
+        self.at = to if to is not None else self.at + timedelta(**delta)
+        return self.at
+
+
 class World:
     """Builds accounts and data the way the real flows would, for route tests."""
 
@@ -82,14 +96,15 @@ class World:
         return datetime.now(timezone.utc)
 
     def therapist(self, name="Dr. Ayesha Khan", status="Verified", published=True,
-                  profession="clinical_psychologist", mfa=True, email_verified=True):
+                  profession="clinical_psychologist", mfa=True, email_verified=True, fee=3000):
         u = self.auth.create_user(email=f"t-{secrets.token_hex(4)}@example.com", display_name=name,
                                   email_verified=email_verified)
         self.auth.set_custom_user_claims(u.uid, {"role": "therapist"})
         self.db.document(f"therapists/{u.uid}").set({
             "profile": {"fullName": name, "title": "Clinical psychologist", "about": "x" * 60,
-                        "specialties": ["Anxiety"], "languages": ["English"]},
+                        "specialties": ["Anxiety"], "gender": "female", "languages": ["English"], "sessionFee": fee},
             "profession": profession, "verificationStatus": status, "published": published,
+            "bookingRules": {"version": rules.VERSION},
             "createdAt": self.now(),
         })
         return u.uid, self.auth.sign_in(u.uid, **({"mfa": True} if mfa else {}))
@@ -103,36 +118,56 @@ class World:
         u = self.auth.create_user(email=f"u-{secrets.token_hex(4)}@example.com", display_name=name)
         self.auth.set_custom_user_claims(u.uid, {"role": "user"})
         self.db.document(f"users/{u.uid}").set({"displayName": name, "role": "user", "createdAt": self.now()})
+        self.db.document(f"users/{u.uid}/consents/bookingRules").set({"noticeVersion": rules.VERSION})
         return u.uid, self.auth.sign_in(u.uid)
 
-    def slot(self, tid, start: datetime, minutes=50, mode="online", booked=False, appointment_id=None):
+    def slot(self, tid, start: datetime, minutes=50, booked=False, appointment_id=None):
         sid = start.astimezone(TZ).strftime("%Y%m%d-%H%M")
-        data = {"start": start, "end": start + timedelta(minutes=minutes), "mode": mode, "booked": booked}
+        data = {"start": start, "end": start + timedelta(minutes=minutes), "booked": booked}
         if appointment_id:
             data["appointmentId"] = appointment_id
         self.db.document(f"therapists/{tid}/availability/{sid}").set(data)
         return sid
 
-    def appointment(self, tid, uid, start: datetime, status="Confirmed", mode="online", minutes=50,
+    def appointment(self, tid, uid, start: datetime, status="Confirmed", minutes=50, fee=3000, paid=None,
                     client_name="Sara M.", therapist_name="Dr. Ayesha Khan", **extra):
+        """An appointment placed directly in the database; paid for if it's booked."""
         ref = self.db.collection("appointments").document()
+        if paid if paid is not None else status in ("Confirmed", "Ready", "In progress"):
+            extra = {"paidAt": start - timedelta(days=5), "confirmedAt": start - timedelta(days=5),
+                     "money": {"paid": fee, "refund": 0, "payout": 0, "held": fee}, **extra}
+        if status == "Accepted":
+            extra = {"payBy": start, **extra}
         ref.set({"userId": uid, "userDisplayName": client_name, "therapistId": tid, "therapistName": therapist_name,
                  "slotId": f"seed-{ref.id}", "start": start, "end": start + timedelta(minutes=minutes),
-                 "mode": mode, "status": status, "note": "", "roomName": None, "userJoinedAt": None,
+                 "fee": fee, "status": status, "note": "", "replyBy": start, "roomName": None, "userJoinedAt": None,
                  "therapistJoinedAt": None, "endedAt": None, "endedBy": None, "rating": None, **extra})
         return ref.id
 
     def appt(self, aid):
         return self.db.raw(f"appointments/{aid}")
 
-    def book_and_accept(self, tid, ttok, utok, start, mode="online"):
-        sid = self.slot(tid, start, mode=mode)
-        r = self.api.post("/appointments", headers=self.h(utok), json={"therapistId": tid, "slotId": sid, "mode": mode})
-        assert r.status_code == 201, r.text
-        aid = r.json()["appointmentId"]
-        r = self.api.post(f"/appointments/{aid}/accept", headers=self.h(ttok))
-        assert r.status_code == 200, r.text
-        return aid, r.json()["notebookId"]
+    def post(self, tok, path, **body):
+        return self.api.post(path, headers=self.h(tok), json=body)
+
+    def ok(self, tok, path, **body):
+        r = self.post(tok, path, **body)
+        assert r.status_code in (200, 201), r.text
+        return r.json()
+
+    def request(self, tid, utok, start, **body):
+        sid = self.slot(tid, start)
+        return self.ok(utok, "/appointments", therapistId=tid, slotId=sid, **body)["appointmentId"], sid
+
+    def book(self, tid, ttok, utok, start):
+        """Requested, accepted and paid. Returns the appointment and notebook ids."""
+        aid, _ = self.request(tid, utok, start)
+        self.ok(ttok, f"/appointments/{aid}/accept")
+        self.ok(utok, f"/appointments/{aid}/pay", amount=self.appt(aid)["fee"])
+        return aid, self.appt(aid)["notebookId"]
+
+    def slot_doc(self, tid, sid):
+        return self.db.raw(f"therapists/{tid}/availability/{sid}")
 
     def notifications(self, uid, type_=None):
         return [d for p, d in self.db.dump("notifications/").items()
@@ -152,3 +187,8 @@ def world():
     topics.set_backend(None)
     voice.set_backend(None)
     keys.clear_cache()
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    return Clock(monkeypatch)

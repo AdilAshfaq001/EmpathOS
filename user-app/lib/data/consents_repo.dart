@@ -3,10 +3,20 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
+import 'api.dart';
+import 'models.dart';
+
 abstract class ConsentsRepository {
   /// Whether the client accepted "This call is not recorded" for this therapist.
   Future<bool> hasCallNotice(String uid, String therapistId);
   Future<void> acceptCallNotice(String uid, String therapistId);
+
+  /// Whether the client ticked "I understand" on how booking works (booking
+  /// policy, section 9), for the current version of the rules.
+  Stream<bool> watchBookingRules(String uid);
+
+  /// Waits until the server has it, because the backend checks it on the first request.
+  Future<void> acceptBookingRules(String uid);
 
   /// Whether the client has read the journal privacy notice (section 3.1,
   /// FR2.9: before the first journal capture), live and offline.
@@ -56,6 +66,25 @@ class FirestoreConsentsRepository implements ConsentsRepository {
         'revokedAt': null,
         'noticeVersion': noticeVersion,
       });
+
+  DocumentReference<Map<String, dynamic>> _booking(String uid) => _db.doc('users/$uid/consents/bookingRules');
+
+  @override
+  Stream<bool> watchBookingRules(String uid) => _booking(uid)
+      .snapshots()
+      .map((d) => d.data()?['granted'] == true && d.data()?['noticeVersion'] == bookingRulesVersion);
+
+  @override
+  Future<void> acceptBookingRules(String uid) => _booking(uid).set({
+        'type': 'bookingRules',
+        'granted': true,
+        'grantedAt': FieldValue.serverTimestamp(),
+        'revokedAt': null,
+        'noticeVersion': bookingRulesVersion,
+      }).timeout(
+        const Duration(seconds: 20),
+        onTimeout: () => throw const ApiError(0, "Can't reach EmpathOS. Check your connection and try again."),
+      );
 
   static const journalNoticeVersion = 1;
 

@@ -11,6 +11,8 @@ path, so ciphertext cannot be moved to another document and still decrypt.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import os
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -67,3 +69,11 @@ def encrypt_text(key: bytes, text: str, context: str) -> bytes:
 
 def decrypt_text(key: bytes, blob: bytes, context: str) -> str:
     return decrypt(key, blob, context).decode("utf-8")
+
+
+def fingerprint(value: str, purpose: str) -> str:
+    """A keyed one-way fingerprint, to tell whether two accounts gave the same value
+    (for example a CNIC) without storing it. Useless without the MASTER_KEY."""
+    key = hmac.new(_master_key(), f"fingerprint:{purpose}".encode(), hashlib.sha256).digest()
+    digits = "".join(c for c in value if c.isalnum())
+    return hmac.new(key, digits.encode(), hashlib.sha256).hexdigest()

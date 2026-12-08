@@ -98,11 +98,15 @@ final publishedTherapistsProvider = StreamProvider.autoDispose<List<Therapist>>(
 final therapistProvider = StreamProvider.autoDispose.family<Therapist?, String>(
   (ref, tid) => ref.watch(therapistsRepoProvider).watchOne(tid),
 );
-final freeSlotsProvider = StreamProvider.autoDispose.family<List<Slot>, String>(
-  (ref, tid) => ref.watch(therapistsRepoProvider).watchFreeSlots(tid),
+final slotsProvider = StreamProvider.autoDispose.family<List<Slot>, String>(
+  (ref, tid) => ref.watch(therapistsRepoProvider).watchSlots(tid),
 );
 final nextFreeSlotProvider = StreamProvider.autoDispose.family<Slot?, String>(
   (ref, tid) => ref.watch(therapistsRepoProvider).watchNextFree(tid),
+);
+
+final reviewsProvider = StreamProvider.autoDispose.family<List<Review>, String>(
+  (ref, tid) => ref.watch(therapistsRepoProvider).watchReviews(tid),
 );
 
 // ---------------------------------------------------------------- appointments
@@ -118,14 +122,43 @@ final appointmentProvider = StreamProvider.autoDispose.family<Appointment?, Stri
 
 final joinWindowProvider = StreamProvider<int>((ref) => ref.watch(appointmentsRepoProvider).watchJoinWindowMin());
 
-/// Upcoming (soonest first) and past (latest first).
+/// Now, for things that depend on a deadline.
+DateTime _now(Ref ref) => ref.watch(nowProvider).valueOrNull ?? ref.read(clockProvider)();
+
+/// Upcoming: what needs the client first (also a session that ended early),
+/// then soonest first.
 final upcomingAppointmentsProvider = Provider<List<Appointment>>((ref) {
   final all = ref.watch(myAppointmentsProvider).valueOrNull ?? const [];
-  return all.where((a) => a.isUpcoming).toList()..sort((a, b) => a.start.compareTo(b.start));
+  final now = _now(ref);
+  int rank(Appointment a) => a.needsClient(now) ? 0 : 1;
+  return all.where((a) => a.isUpcoming || a.needsClient(now)).toList()
+    ..sort((a, b) => rank(a) != rank(b) ? rank(a) - rank(b) : a.start.compareTo(b.start));
 });
+
+/// How many bookings wait for the client: an answer, a payment or a decision.
+final needsClientCountProvider = Provider<int>((ref) {
+  final now = _now(ref);
+  return ref.watch(upcomingAppointmentsProvider).where((a) => a.needsClient(now)).length;
+});
+
+/// Past: latest first.
 final pastAppointmentsProvider = Provider<List<Appointment>>((ref) {
   final all = ref.watch(myAppointmentsProvider).valueOrNull ?? const [];
-  return all.where((a) => !a.isUpcoming).toList()..sort((a, b) => b.start.compareTo(a.start));
+  final now = _now(ref);
+  return all.where((a) => !a.isUpcoming && !a.needsClient(now)).toList()
+    ..sort((a, b) => b.start.compareTo(a.start));
+});
+
+/// Therapists free close to a session that fell through.
+final freeAroundProvider = FutureProvider.autoDispose.family<List<FreeAround>, ({DateTime at, String exclude})>(
+  (ref, q) => ref.watch(appointmentsRepoProvider).freeAround(q.at, exclude: q.exclude),
+);
+
+/// The client has read how booking works and ticked "I understand".
+final bookingRulesProvider = StreamProvider<bool>((ref) {
+  final uid = ref.watch(clientUidProvider);
+  if (uid == null) return Stream.value(false);
+  return ref.watch(consentsRepoProvider).watchBookingRules(uid);
 });
 
 /// The join button's state for one appointment, kept current by [nowProvider].
@@ -198,8 +231,8 @@ final journalLockProvider = StreamProvider<JournalLock?>((ref) {
 /// locks it again (the router clears this), so the PIN is asked on every open.
 final journalUnlockedProvider = StateProvider<bool>((ref) => false);
 
-/// Therapists the client can share entries with: those who accepted them at
-/// least once (the same rule the portal uses for "my clients"), latest first.
+/// Therapists the client can share entries with: those they booked (and paid)
+/// at least once (the same rule the portal uses for "my clients"), latest first.
 final shareTargetsProvider = Provider<List<ShareTarget>>((ref) {
   const accepted = {
     ApptStatus.confirmed,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '../../components/AppShell'
 import Icon from '../../components/Icon'
@@ -6,22 +6,16 @@ import { Alert, Avatar, Chip, Loading, Panel } from '../../components/ui'
 import { fmtSlot } from '../../lib/appointments'
 import { clientsApi, sharedChips } from '../../lib/clients'
 import { colorFor, fmtDate, toDate } from '../../lib/format'
+import { useCached } from '../../lib/useCached'
+
+/** What is shared now is only known once the server has answered. */
+const withoutShared = (r) => ({ clients: r.clients.map((c) => ({ ...c, shared: null })) })
 
 export default function Clients() {
   const navigate = useNavigate()
-  const [rows, setRows] = useState(null)
-  const [error, setError] = useState('')
+  const { data, error } = useCached('clients', clientsApi.list, withoutShared)
+  const rows = data?.clients
   const [q, setQ] = useState('')
-  useEffect(() => {
-    let live = true
-    clientsApi
-      .list()
-      .then((r) => live && setRows(r.clients))
-      .catch((e) => live && setError(e.message))
-    return () => {
-      live = false
-    }
-  }, [])
 
   const shown = (rows || []).filter((c) => (c.displayName || '').toLowerCase().includes(q.trim().toLowerCase()))
   return (
@@ -71,7 +65,7 @@ export default function Clients() {
                     <td data-l="Next">{c.nextSession ? fmtSlot(toDate(c.nextSession)) : <span className="mu">—</span>}</td>
                     <td data-l="Shared with you">
                       <div className="chips">
-                        {sharedChips(c.shared).map((x) => (
+                        {(c.shared ? sharedChips(c.shared) : []).map((x) => (
                           <Chip key={x.label} tone={x.tone}>{x.label}</Chip>
                         ))}
                       </div>

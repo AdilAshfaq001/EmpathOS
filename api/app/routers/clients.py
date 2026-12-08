@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from .. import appointments as ap
 from .. import notebooks as nb
 from .. import topics
-from ..firebase import db
+from ..firebase import db, together
 from ..security import Principal, verified_therapist
 
 router = APIRouter(prefix="/clients", tags=["clients"])
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/clients", tags=["clients"])
 SHARE_TYPES = ("journal", "insightCards", "trends")
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 # Statuses that mean the therapist accepted the client at least once.
-ACCEPTED = (ap.CONFIRMED, ap.READY, ap.IN_PROGRESS, ap.COMPLETED, ap.NO_SHOW)
+BOOKED = (ap.CONFIRMED, ap.READY, ap.IN_PROGRESS, ap.COMPLETED, ap.NO_SHOW)
 
 
 def share_id(uid: str, tid: str, item_type: str, item_ref: str = "all") -> str:
@@ -60,37 +60,47 @@ def _excerpt(text: str, n: int = 140) -> str:
     return text if len(text) <= n else text[: n - 1].rsplit(" ", 1)[0] + "…"
 
 
-def _relationship(tid: str) -> dict:
+# All that the list and the client page show: the rest isn't downloaded.
+APPT_FIELDS = ["userId", "userDisplayName", "status", "confirmedAt", "start", "end", "rating", "sessionNumber"]
+
+
+def _appointments(tid: str, uid: str | None = None) -> list:
+    q = db().collection("appointments").where("therapistId", "==", tid)
+    return list((q.where("userId", "==", uid) if uid else q).select(APPT_FIELDS).stream())
+
+
+def _name(uid: str) -> str:
+    u = db().collection("users").document(uid).get()
+    return ((u.to_dict() or {}).get("displayName") if u.exists else None) or "Client"
+
+
+def _relationship(appts: list, shares: list[dict]) -> dict:
     """Clients of this therapist: anyone they accepted at least once, plus
     anyone who shared something with them."""
     clients: dict[str, dict] = {}
-    for s in db().collection("appointments").where("therapistId", "==", tid).stream():
+    for s in appts:
         a = {"id": s.id, **s.to_dict()}
-        accepted = a["status"] in ACCEPTED or (a["status"] == ap.CANCELLED and a.get("confirmedAt"))
+        accepted = a["status"] in BOOKED or (a["status"] == ap.CANCELLED and a.get("confirmedAt"))
         c = clients.setdefault(a["userId"], {"uid": a["userId"], "displayName": a.get("userDisplayName") or "Client",
                                              "appointments": [], "shares": [], "accepted": False})
         c["appointments"].append(a)
         c["accepted"] = c["accepted"] or bool(accepted)
-    for sh in _active_shares(tid):
+    for sh in shares:
         c = clients.setdefault(sh["userId"], {"uid": sh["userId"], "displayName": None, "appointments": [],
                                               "shares": [], "accepted": False})
         c["shares"].append(sh)
-    out = {}
-    for uid, c in clients.items():
-        if not c["accepted"] and not c["shares"]:
-            continue  # only ever sent requests that weren't accepted
-        if not c["displayName"]:
-            u = db().collection("users").document(uid).get()
-            c["displayName"] = (u.get("displayName") if u.exists else None) or "Client"
-        out[uid] = c
-    return out
+    unnamed = [uid for uid, c in clients.items() if not c["displayName"]]
+    for uid, name in zip(unnamed, together(_name, unnamed)):
+        clients[uid]["displayName"] = name
+    # the others only ever sent requests that weren't accepted
+    return {uid: c for uid, c in clients.items() if c["accepted"] or c["shares"]}
 
 
 def _summary(c: dict, now: datetime, tid: str) -> dict:
     appts = c["appointments"]
     done = [a for a in appts if a["status"] == ap.COMPLETED]
     upcoming = [a for a in appts if a["status"] in (ap.CONFIRMED, ap.READY, ap.IN_PROGRESS) and a["end"] > now]
-    accepted = [a for a in appts if a["status"] in ACCEPTED]
+    accepted = [a for a in appts if a["status"] in BOOKED]
     week_ago = now - timedelta(days=7)
     journals = [s for s in c["shares"] if s["itemType"] == "journal"]
     since = [a["start"] for a in accepted] + [s["sharedAt"] for s in c["shares"] if s.get("sharedAt")]
@@ -117,9 +127,12 @@ def _summary(c: dict, now: datetime, tid: str) -> dict:
 def list_clients(p: Principal = Depends(verified_therapist)):
     """Client list (M14)."""
     now = ap.now()
-    rows = [_summary(c, now, p.uid) for c in _relationship(p.uid).values()]
+    appts, shares, books = together(lambda read: read(), (
+        lambda: _appointments(p.uid), lambda: _active_shares(p.uid),
+        lambda: {s.id for s in db().collection("notebooks").where("therapistId", "==", p.uid).select(["clientId"]).stream()}))
+    rows = [_summary(c, now, p.uid) for c in _relationship(appts, shares).values()]
     for r in rows:
-        if not nb.nb_ref(r["notebookId"]).get().exists:
+        if r["notebookId"] not in books:
             r["notebookId"] = None
     rows.sort(key=lambda r: (r["nextSession"] is None, r["nextSession"] or EPOCH, (r["displayName"] or "").lower()))
     return {"clients": rows}
@@ -129,15 +142,17 @@ def list_clients(p: Principal = Depends(verified_therapist)):
 def recent_shares(days: int = Query(7, ge=1, le=60), p: Principal = Depends(verified_therapist)):
     """Shares received recently, for the dashboard."""
     since = ap.now() - timedelta(days=days)
-    names = {uid: c["displayName"] for uid, c in _relationship(p.uid).items()}
+    recent = [sh for sh in _active_shares(p.uid) if (sh.get("sharedAt") or EPOCH) >= since]
+    uids = sorted({sh["userId"] for sh in recent})
+    reads = [lambda sh=sh: _journal(sh["userId"], sh["itemRef"]) if sh["itemType"] == "journal" else None for sh in recent]
+    reads += [lambda uid=uid: _name(uid) for uid in uids]
+    got = together(lambda read: read(), reads)
+    entries, names = got[:len(recent)], dict(zip(uids, got[len(recent):]))
     out = []
-    for sh in _active_shares(p.uid):
-        if (sh.get("sharedAt") or EPOCH) < since:
-            continue
+    for sh, j in zip(recent, entries):
         item = {"clientUid": sh["userId"], "clientName": names.get(sh["userId"], "Client"), "itemType": sh["itemType"],
                 "sharedAt": sh.get("sharedAt"), "title": None, "journalId": None}
         if sh["itemType"] == "journal":
-            j = _journal(sh["userId"], sh["itemRef"])
             if not j:
                 continue  # deleted entries disappear
             item.update({"title": _title(j), "journalId": j["id"]})
@@ -146,37 +161,31 @@ def recent_shares(days: int = Query(7, ge=1, le=60), p: Principal = Depends(veri
     return {"shares": out}
 
 
-def _client_or_404(tid: str, uid: str) -> dict:
-    c = _relationship(tid).get(uid)
-    if not c:
-        raise HTTPException(404, "Client not found.")
-    return c
-
-
 @router.get("/{uid}")
 def client_detail(uid: str, p: Principal = Depends(verified_therapist)):
     """Client detail (M14): sessions, shared items, and the therapist's own
     pinned summary from the notebook."""
-    c = _client_or_404(p.uid, uid)
+    nid = nb.notebook_id(p.uid, uid)
+    appts, shares, nsnap = together(lambda read: read(), (
+        lambda: _appointments(p.uid, uid), lambda: _active_shares(p.uid, uid), lambda: nb.nb_ref(nid).get()))
+    c = _relationship(appts, shares).get(uid)
+    if not c:
+        raise HTTPException(404, "Client not found.")
     now = ap.now()
     info = _summary(c, now, p.uid)
     journals = []
-    for sh in c["shares"]:
-        if sh["itemType"] != "journal":
-            continue
-        j = _journal(uid, sh["itemRef"])
+    shared = [sh for sh in c["shares"] if sh["itemType"] == "journal"]
+    for sh, j in zip(shared, together(lambda sh: _journal(uid, sh["itemRef"]), shared)):
         if not j:
             continue
         journals.append({"id": j["id"], "title": _title(j), "excerpt": _excerpt(j.get("text")),
                          "createdAt": j.get("createdAt"), "editedAt": j.get("editedAt"), "sharedAt": sh.get("sharedAt")})
     journals.sort(key=lambda x: x["createdAt"] or EPOCH, reverse=True)
     sessions = sorted(
-        [{"id": a["id"], "start": a["start"], "end": a["end"], "status": a["status"], "mode": a.get("mode"),
+        [{"id": a["id"], "start": a["start"], "end": a["end"], "status": a["status"],
           "sessionNumber": a.get("sessionNumber"), "rating": a.get("rating")} for a in c["appointments"]
-         if a["status"] in ACCEPTED or a["status"] == ap.CANCELLED],
+         if a["status"] in BOOKED or a["status"] == ap.CANCELLED],
         key=lambda x: x["start"], reverse=True)
-    nid = nb.notebook_id(p.uid, uid)
-    nsnap = nb.nb_ref(nid).get()
     pinned = None
     if nsnap.exists:
         pinned = {"text": nb.open_(p.uid, nsnap.get("pinnedSummaryEnc"), nb.ctx_pinned(nid)),

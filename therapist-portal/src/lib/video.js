@@ -6,8 +6,7 @@ export const JOIN_WINDOW_MIN = 10 // config/app joinWindowMin; the API enforces 
 /** What the session room can offer for appointment `a` at `now`. */
 export function joinPhase(a, now) {
   if (!a) return 'missing'
-  if (a.mode !== 'online') return 'in_person'
-  if (a.status === S.PENDING) return 'pending'
+  if ([S.PENDING, S.OFFERED, S.ACCEPTED].includes(a.status)) return 'pending'
   if ([S.COMPLETED, S.NO_SHOW, S.CANCELLED, S.REJECTED].includes(a.status)) return 'closed'
   if (a.status === S.IN_PROGRESS || a.status === S.READY) return 'open'
   return now.getTime() >= opensAt(a).getTime() ? 'open' : 'early'
@@ -20,15 +19,21 @@ export function closedMessage(a) {
     case S.COMPLETED:
       return 'This session has ended.'
     case S.NO_SHOW:
-      return a.noShowBy === 'user'
-        ? "This session was recorded as a no-show: your client didn't join."
-        : 'This session was recorded as a no-show.'
+      return {
+        user: "Your client didn't join this session.",
+        therapist: "You didn't join this session.",
+        both: 'Nobody joined this session.',
+      }[a.noShowBy] || 'This session was recorded as a no-show.'
     case S.CANCELLED:
       return 'This appointment was cancelled.'
     case S.REJECTED:
       return 'This request was declined.'
     case S.PENDING:
-      return "This request isn't accepted yet. Accept it from Appointments first."
+      return "This request isn't accepted yet. Answer it from Appointments first."
+    case S.OFFERED:
+      return "Your client hasn't picked one of your times yet."
+    case S.ACCEPTED:
+      return "Your client hasn't paid yet. The session is booked once they do."
     default:
       return "This session can't be joined."
   }

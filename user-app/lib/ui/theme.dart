@@ -1,29 +1,37 @@
 import 'package:flutter/material.dart';
 
-/// Calm colours from the mockups (files/index.html): warm paper background,
-/// white cards, one blue for actions (section 9: "calm colours and plain language").
+import 'icons.dart';
+
+/// The look of the booking prototype (files/booking/), which is also the
+/// journal's: warm paper, white cards, Nunito, one blue for actions.
 abstract final class AppColors {
   static const primary = Color(0xFF3B6E8F);
-  static const background = Color(0xFFF4F1EC);
+  static const deep = Color(0xFF2C5873); // links, quiet buttons, the selected tab
+  static const tint = Color(0xFFE2EDF3);
+  static const iconBg = Color(0xFFEEF4F7);
+  static const background = Color(0xFFF7F4EF);
   static const card = Color(0xFFFFFFFF);
   static const ink = Color(0xFF1F2A33);
+  static const text = Color(0xFF56636D); // running text
   static const muted = Color(0xFF5E6B75);
   static const line = Color(0xFFE2DDD5);
-  static const cardLine = Color(0xFFECE7DF);
+  static const cardLine = Color(0xFFECE6DD);
+  static const rowLine = Color(0xFFF2EEE8);
   static const okBg = Color(0xFFE1F0E6);
-  static const okFg = Color(0xFF2F6E4B);
+  static const okFg = Color(0xFF2B6745);
   static const waitBg = Color(0xFFFBEFDC);
-  static const waitFg = Color(0xFF8A5A1A);
+  static const waitFg = Color(0xFF7F5212);
   static const mutedBg = Color(0xFFEEF0F2);
-  static const mutedFg = Color(0xFF6A7680);
-  static const newBg = Color(0xFFFDE9D6);
-  static const newFg = Color(0xFF9A4F12);
+  static const mutedFg = Color(0xFF5E6B75);
   static const dangerBg = Color(0xFFFBE4E7);
-  static const dangerFg = Color(0xFFA23347);
+  static const dangerFg = Color(0xFF9E3044);
+  static const count = Color(0xFFF2A65A); // "waits for you" numbers
+  static const onCount = Color(0xFF3A2405);
   static const callBg = Color(0xFF1A2329);
 }
 
 ThemeData buildTheme() {
+  const font = 'Nunito';
   final scheme = ColorScheme.fromSeed(
     seedColor: AppColors.primary,
     primary: AppColors.primary,
@@ -31,17 +39,28 @@ ThemeData buildTheme() {
     onSurface: AppColors.ink,
   );
   const radius = BorderRadius.all(Radius.circular(18));
-  final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(26));
+  final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
+  const buttonText = TextStyle(fontFamily: font, fontSize: 16, fontWeight: FontWeight.w800);
+  OutlineInputBorder field(Color c) =>
+      OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c, width: 1.5));
   return ThemeData(
+    fontFamily: font,
+    textTheme: const TextTheme(
+      bodyLarge: TextStyle(letterSpacing: 0),
+      bodyMedium: TextStyle(letterSpacing: 0),
+      labelLarge: TextStyle(letterSpacing: 0),
+    ),
     colorScheme: scheme,
     scaffoldBackgroundColor: AppColors.background,
+    dividerTheme: const DividerThemeData(color: AppColors.rowLine, thickness: 1),
+    actionIconTheme: ActionIconThemeData(backButtonIconBuilder: (_) => const AppIcon(Ic.back)),
     appBarTheme: const AppBarTheme(
       backgroundColor: AppColors.background,
       foregroundColor: AppColors.ink,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.ink),
+      titleTextStyle: TextStyle(fontFamily: font, fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.ink),
     ),
     cardTheme: const CardThemeData(
       color: AppColors.card,
@@ -53,39 +72,49 @@ ThemeData buildTheme() {
       style: FilledButton.styleFrom(
         minimumSize: const Size.fromHeight(52),
         shape: buttonShape,
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        textStyle: buttonText,
+        disabledBackgroundColor: const Color(0xFFCAD4DB),
+        disabledForegroundColor: Colors.white,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(52),
         shape: buttonShape,
-        side: const BorderSide(color: AppColors.line),
-        foregroundColor: AppColors.ink,
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        backgroundColor: AppColors.card,
+        side: const BorderSide(color: Color(0xFFCFDDE6), width: 1.5),
+        foregroundColor: AppColors.deep,
+        textStyle: buttonText,
       ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: AppColors.deep, textStyle: buttonText, shape: buttonShape),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: AppColors.card,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: AppColors.line)),
-      enabledBorder:
-          OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: AppColors.line)),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.primary, width: 1.6),
-      ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      hintStyle: const TextStyle(color: Color(0xFF6D7A84)),
+      border: field(AppColors.line),
+      enabledBorder: field(AppColors.line),
+      focusedBorder: field(AppColors.primary),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
     ),
-    chipTheme: ChipThemeData(
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: AppColors.ink,
+      contentTextStyle:
+          const TextStyle(fontFamily: font, fontSize: 14.5, height: 1.35, fontWeight: FontWeight.w700, color: Colors.white),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    dialogTheme: DialogThemeData(
       backgroundColor: AppColors.card,
-      selectedColor: AppColors.primary,
-      side: const BorderSide(color: AppColors.line),
-      labelStyle: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600),
-      secondaryLabelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      showCheckmark: false,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      titleTextStyle: const TextStyle(fontFamily: font, fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.ink),
+      contentTextStyle: const TextStyle(fontFamily: font, fontSize: 15.5, height: 1.45, color: AppColors.text),
     ),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: AppColors.card,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    ),
   );
 }

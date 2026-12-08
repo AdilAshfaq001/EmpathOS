@@ -5,8 +5,6 @@ import 'features/notifications/notification_watcher.dart';
 import 'router.dart';
 import 'ui/theme.dart';
 
-final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
-
 class EmpathosApp extends ConsumerWidget {
   const EmpathosApp({super.key});
 
@@ -18,9 +16,7 @@ class EmpathosApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       routerConfig: router,
-      scaffoldMessengerKey: scaffoldMessengerKey,
       builder: (context, child) => NotificationWatcher(
-        messengerKey: scaffoldMessengerKey,
         onOpen: (location) => router.go(location),
         location: () => router.routerDelegate.currentConfiguration.uri.path,
         child: child ?? const SizedBox.shrink(),

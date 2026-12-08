@@ -139,7 +139,7 @@ const detail = {
     { id: 'j2', title: 'Missing home', excerpt: 'Ammi called…', createdAt: old, sharedAt: old },
   ],
   categories: ['trends'],
-  sessionsList: [{ id: 'a9', start: recent, status: 'Completed', mode: 'online', sessionNumber: 6, rating: 5 }],
+  sessionsList: [{ id: 'a9', start: recent, status: 'Completed', sessionNumber: 6, rating: 5 }],
 }
 
 describe('shared records (M14)', () => {

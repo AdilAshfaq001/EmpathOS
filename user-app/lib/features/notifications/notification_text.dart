@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
-
 import '../../data/models.dart';
+import '../../ui/format.dart';
+import '../../ui/icons.dart';
 
-/// What each backend notification type means for the client (api/app/appointments.py).
+/// What each backend notification type means for the client (api/app/booking.py
+/// and appointments.py).
 String notificationText(AppNotification n) {
   final p = n.payload;
   final when = (p['when'] as String?)?.trim() ?? '';
@@ -12,44 +13,86 @@ String notificationText(AppNotification n) {
     return v.isEmpty ? fallback : v;
   }
 
+  final therapist = name('therapist', 'Your therapist');
+  final message = (p['message'] as String?)?.trim() ?? '';
+  final said = message.isEmpty ? '' : ' “$message”';
+  final amount = (p['amount'] as num?)?.toInt() ?? 0;
+  final refund = amount == 0 ? '' : ' ${fmtFee(amount)} is being refunded.';
+  final percent = (p['percent'] as num?)?.toInt() ?? 0;
+  final back = percent == 100 ? 'a full refund' : '$percent% back';
+  final times = p['count'] == 1 ? 'another time' : 'other times';
+
   switch (n.type) {
     case 'booking_accepted':
-      return '${name('therapist', 'Your therapist')} confirmed your session$on.';
+      final payBy = (p['payBy'] as String?) ?? '';
+      return '$therapist accepted your request$on. Pay${payBy.isEmpty ? '' : ' by $payBy'} to book it.';
     case 'booking_rejected':
-      final msg = (p['message'] as String?)?.trim() ?? '';
-      return "Your request$on wasn't accepted.${msg.isEmpty ? '' : ' “$msg”'}";
+      return "$therapist couldn't take your request$on. Nothing was charged.$said";
+    case 'booking_offer':
+      return "$therapist can't do ${when.isEmpty ? 'that time' : when}, but offered $times.$said";
+    case 'appointment_expired':
+      return "$therapist didn't reply in time, so your request$on was closed. Nothing was charged.";
+    case 'payment_expired':
+      return "Your session$on wasn't paid in time, so the time was released. Nothing was charged.";
+    case 'offer_ended':
+      return p['change'] == true
+          ? 'The new times $therapist offered have passed. Your session stays$on.'
+          : 'The times $therapist offered have passed, so your request was closed. Nothing was charged.';
+    case 'offer_withdrawn':
+      return '$therapist withdrew the times they offered. Nothing was charged.';
+    case 'acceptance_withdrawn':
+      return "$therapist can't take the session$on after all. Nothing was charged.";
+    case 'move_accepted':
+      return '$therapist accepted your new time. Your session is now$on.';
+    case 'move_rejected':
+      final why = p['timeout'] == true ? "didn't answer your reschedule request" : "couldn't reschedule your session";
+      return '$therapist $why, so it stays$on. You can cancel for $back in the next 2 hours.$said';
+    case 'move_offer':
+      return "$therapist can't do the time you asked for, but offered $times.$said";
+    case 'move_offer_withdrawn':
+      return '$therapist withdrew the new times. Your session stays$on.'
+          '${p['by'] == 'user' && percent > 0 ? ' You can cancel for $back in the next 2 hours.' : ''}';
+    case 'therapist_move':
+      return '$therapist needs to reschedule your session$on. Pick a new time or get a full refund.$said';
     case 'appointment_cancelled':
       final reason = (p['reason'] as String?)?.trim() ?? '';
-      if (p['by'] != 'therapist') return 'Your session$on was cancelled.';
-      return 'Your therapist cancelled the session$on${reason.isEmpty ? '.' : ': “$reason”'}';
-    case 'appointment_expired':
-      return "Your request$on was cancelled because the therapist didn't reply in time.";
+      if (p['by'] != 'therapist') return 'Your session$on was cancelled.$refund';
+      return '$therapist had to cancel your session$on.$refund${reason.isEmpty ? '' : ' “$reason”'}';
     case 'appointment_reminder':
       final who = name('with', 'your therapist');
       if (p['kind'] != 'soon') return 'Reminder: your session with $who is$on.';
-      final at = when.isEmpty ? '' : ' ($when)';
-      return p['mode'] == 'in_person'
-          ? 'Your in-person session with $who starts soon$at.'
-          : 'Your video session with $who starts soon$at. You can join from the appointment.';
+      return 'Your session with $who starts soon${when.isEmpty ? '' : ' ($when)'}. You can join from the session page.';
     case 'appointment_no_show':
       return switch (p['noShowBy']) {
-        'user' => 'Your session$on was marked as missed.',
-        'therapist' => "Your therapist didn't join the session$on, so it was marked as missed.",
-        _ => 'Nobody joined the session$on.',
+        'user' => 'You missed your session$on.',
+        'therapist' => "$therapist didn't join your session$on. We're sorry.$refund",
+        'both' => 'Nobody joined the session$on.$refund',
+        _ => "Something went wrong on our side during your session$on.$refund",
       };
+    case 'session_ended' when p['early'] is num:
+      return 'Your session with ${name('therapist', 'your therapist')} ended ${p['early']} min early. '
+          'Did you agree to that?';
     case 'session_ended':
       return 'Your session with ${name('therapist', 'your therapist')} has ended. How did it go?';
     default:
-      return "There's an update about your appointment.";
+      return "There's an update about your session.";
   }
 }
 
-IconData notificationIcon(String type) => switch (type) {
-      'booking_accepted' => Icons.event_available_outlined,
-      'booking_rejected' || 'appointment_cancelled' || 'appointment_expired' => Icons.event_busy_outlined,
-      'appointment_reminder' => Icons.alarm_outlined,
-      'session_ended' => Icons.check_circle_outline,
-      _ => Icons.notifications_none,
+Ic notificationIcon(String type) => switch (type) {
+      'booking_accepted' || 'move_accepted' => Ic.check,
+      'booking_offer' || 'move_offer' || 'therapist_move' => Ic.refresh,
+      'booking_rejected' ||
+      'appointment_cancelled' ||
+      'appointment_expired' ||
+      'payment_expired' ||
+      'offer_ended' ||
+      'offer_withdrawn' ||
+      'acceptance_withdrawn' =>
+        Ic.close,
+      'appointment_reminder' => Ic.clock,
+      'session_ended' => Ic.star,
+      _ => Ic.bell,
     };
 
 /// Where tapping a notification goes.

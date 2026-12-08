@@ -105,7 +105,7 @@ void main() {
   group('Home screen', () {
     testWidgets('Home opens the journal', (tester) async {
       await TestApp(journal: [entry('j1')]).open(tester, '/');
-      await tester.tap(find.text('Journal'));
+      await tester.tap(find.text('Journal').first);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('create-entry')), findsOneWidget);
     });

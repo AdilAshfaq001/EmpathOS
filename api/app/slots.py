@@ -30,7 +30,6 @@ class Slot:
     id: str
     start: datetime  # UTC
     end: datetime  # UTC
-    mode: str
 
 
 def slot_booked(slot: dict | None) -> bool:
@@ -77,7 +76,6 @@ def desired_slots(schedule: dict, now: datetime, days: int = WINDOW_DAYS) -> dic
                         sid,
                         cur.astimezone(timezone.utc),
                         (cur + timedelta(minutes=session)).astimezone(timezone.utc),
-                        rng["mode"],
                     )
                 cur += timedelta(minutes=step)
     return out
@@ -95,6 +93,11 @@ def sync(tid: str, schedule: dict, now: datetime | None = None) -> dict:
     existing = {}
     for snap in col.stream():
         existing[snap.id] = snap
+    # A changed pattern or session length must not open a time that overlaps a
+    # session or an offered time that is already held.
+    taken = [(d["start"], d["end"], s.id) for s in existing.values() if slot_booked(d := s.to_dict())]
+    want = {i: w for i, w in want.items()
+            if not any(i != sid and w.start < end and start < w.end for start, end, sid in taken)}
     for sid, snap in existing.items():
         d = snap.to_dict()
         booked = slot_booked(d)
@@ -106,12 +109,12 @@ def sync(tid: str, schedule: dict, now: datetime | None = None) -> dict:
         if sid not in want:
             ops.append(("delete", snap.reference, None))
             removed += 1
-        elif d.get("mode") != want[sid].mode or d.get("end") != want[sid].end:
-            ops.append(("update", snap.reference, {"mode": want[sid].mode, "end": want[sid].end}))
+        elif d.get("end") != want[sid].end:
+            ops.append(("update", snap.reference, {"end": want[sid].end}))
             updated += 1
     for sid, s in want.items():
         if sid not in existing:
-            ops.append(("set", col.document(sid), {"start": s.start, "end": s.end, "mode": s.mode,
+            ops.append(("set", col.document(sid), {"start": s.start, "end": s.end,
                                                    "booked": False, "createdAt": SERVER_TIMESTAMP}))
             created += 1
 

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../state/providers.dart';
+import '../../ui/icons.dart';
+import '../../ui/theme.dart';
 
 class NotificationBell extends ConsumerWidget {
   const NotificationBell({super.key});
@@ -16,7 +18,9 @@ class NotificationBell extends ConsumerWidget {
       icon: Badge(
         isLabelVisible: count > 0,
         label: Text(count > 9 ? '9+' : '$count'),
-        child: const Icon(Icons.notifications_none),
+        backgroundColor: AppColors.count,
+        textColor: AppColors.onCount,
+        child: const AppIcon(Ic.bell),
       ),
     );
   }

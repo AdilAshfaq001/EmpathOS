@@ -11,10 +11,18 @@ Run from api/ with the venv active:
   # add a time starting in 5 minutes and book it (try the session room right away)
   python -m scripts.sim_client book --therapist you@example.com --client "Sara M." --in 5
 
-  # add a free online time starting in 5 minutes, to book from the Android app
+  # add a free time starting in 5 minutes, to book from the Android app
   python -m scripts.sim_client slot --therapist you@example.com --in 5
 
-  # join an accepted online session as the client, with a test camera and microphone
+  # answer as the client: pay an accepted session, pick an offered time, or say none fit
+  python -m scripts.sim_client pay --appointment <id>
+  python -m scripts.sim_client pick --appointment <id> --n 1
+  python -m scripts.sim_client decline --appointment <id>
+
+  # make 10 hours pass for one test booking, to see deadlines and refunds change
+  python -m scripts.sim_client pass-time --appointment <id> --hours 10
+
+  # join a booked session as the client, with a test camera and microphone
   python -m scripts.sim_client join --appointment <id>
 
   # write a journal entry and share it (or trends / insight cards), then revoke
@@ -25,12 +33,14 @@ Run from api/ with the venv active:
   # see this therapist's appointments
   python -m scripts.sim_client list --therapist you@example.com
 
-  # cancel or reschedule as the client
+  # cancel, withdraw, or ask to reschedule, as the client
   python -m scripts.sim_client cancel --appointment <id>
+  python -m scripts.sim_client withdraw --appointment <id>
   python -m scripts.sim_client reschedule --appointment <id>
 
-  # add past completed sessions so the dashboard chart has history (marked simulated)
-  python -m scripts.sim_client history --therapist you@example.com --client "Sara M." --count 5
+  # add past sessions so the dashboard chart and the reliability score have history
+  # (marked simulated; --broken 2 makes the first two of them late cancellations)
+  python -m scripts.sim_client history --therapist you@example.com --client "Sara M." --count 12 --broken 1
 
   # remove every simulated client, their appointments and freed slots
   python -m scripts.sim_client cleanup
@@ -52,9 +62,12 @@ from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 
 from app import appointments as ap
-from app.firebase import SERVER_TIMESTAMP, db, fb_auth
+from app import booking, reliability
+from app import booking_rules as rules
+from app.firebase import DELETE_FIELD, SERVER_TIMESTAMP, db, fb_auth
 from app.main import app
-from app.slots import TZ
+from app.notebooks import notebook_id
+from app.slots import TZ, slot_booked
 from scripts import live
 
 api = TestClient(app)
@@ -85,6 +98,9 @@ def client_account(name: str):
     r = api.post("/users/me/init", headers=auth(tok), json={"displayName": name})
     if r.status_code != 200:
         die(f"init failed: {r.text}")
+    db().document(f"users/{u.uid}/consents/bookingRules").set(
+        {"type": "bookingRules", "granted": True, "grantedAt": SERVER_TIMESTAMP, "revokedAt": None,
+         "noticeVersion": rules.VERSION})  # they ticked "I understand"
     return u.uid, id_token(u.uid)  # fresh token carries role=user
 
 
@@ -99,17 +115,16 @@ def auth(tok):
 def free_slots(tid: str):
     now = datetime.now(timezone.utc)
     col = db().collection("therapists").document(tid).collection("availability")
-    return [s for s in col.where("start", ">=", now).order_by("start").stream() if not ap.slot_booked(s.to_dict())]
+    return [s for s in col.where("start", ">=", now).order_by("start").stream() if not slot_booked(s.to_dict())]
 
 
-def add_slot(tid: str, in_minutes: int, mode: str, minutes: int = 50) -> str:
+def add_slot(tid: str, in_minutes: int, minutes: int = 50) -> str:
     """A free time starting in `in_minutes` minutes (marked simulated; the
     daily slot job removes it again if nobody books it)."""
     start = (datetime.now(timezone.utc) + timedelta(minutes=in_minutes)).replace(second=0, microsecond=0)
     sid = start.astimezone(TZ).strftime("%Y%m%d-%H%M")
     db().document(f"therapists/{tid}/availability/{sid}").set(
-        {"start": start, "end": start + timedelta(minutes=minutes), "mode": mode, "booked": False,
-         "simulated": True})
+        {"start": start, "end": start + timedelta(minutes=minutes), "booked": False, "simulated": True})
     return sid
 
 
@@ -120,9 +135,9 @@ def cmd_slot(a):
     if t.get("verificationStatus") != "Verified" or not t.get("published"):
         die("the therapist must be Verified and have a published profile")
     minutes = int((t.get("schedule") or {}).get("sessionMinutes") or 50)
-    sid = add_slot(tid, a.in_minutes, a.mode, minutes)
+    sid = add_slot(tid, a.in_minutes, minutes)
     start = db().document(f"therapists/{tid}/availability/{sid}").get().get("start")
-    print(f"added    {ap.local_label(start)}  {a.mode}  (slot {sid}); book it from the app")
+    print(f"added    {ap.local_label(start)}  (slot {sid}); book it from the app")
 
 
 def cmd_book(a):
@@ -132,7 +147,7 @@ def cmd_book(a):
         die("the therapist must be Verified and have a published profile")
     uid, tok = client_account(a.client)
     if a.in_minutes is not None:
-        sid = add_slot(tid, a.in_minutes, "online")
+        sid = add_slot(tid, a.in_minutes)
     slots = free_slots(tid)
     if a.in_minutes is not None:
         slots = [x for x in slots if x.id == sid]
@@ -147,10 +162,8 @@ def cmd_book(a):
         if len(picked) == a.count:
             break
     for s in picked:
-        mode = a.mode or ("online" if s.get("mode") in ("online", "both") else "in_person")
-        r = api.post("/appointments", headers=auth(tok),
-                     json={"therapistId": tid, "slotId": s.id, "mode": mode, "note": a.note})
-        print(("booked   " if r.status_code == 201 else "FAILED   ") + ap.local_label(s.get("start")), mode,
+        r = api.post("/appointments", headers=auth(tok), json={"therapistId": tid, "slotId": s.id, "note": a.note})
+        print(("requested " if r.status_code == 201 else "FAILED    ") + ap.local_label(s.get("start")),
               r.json().get("appointmentId", r.text))
 
 
@@ -158,7 +171,10 @@ def cmd_list(a):
     tid = therapist_uid(a.therapist)
     rows = [(s.id, s.to_dict()) for s in db().collection("appointments").where("therapistId", "==", tid).stream()]
     for aid, d in sorted(rows, key=lambda r: r[1]["start"]):
-        print(f"{aid}  {ap.local_label(d['start']):<24} {d['status']:<12} {d['mode']:<10} {d.get('userDisplayName')}")
+        print(f"{aid}  {ap.local_label(d['start']):<24} {d['status']:<12} {d.get('userDisplayName')}")
+        ch = d.get("change") or d.get("offer")
+        for n, x in enumerate((ch or {}).get("slots", []), 1):
+            print(f"{'':>22}{ch.get('state', 'offered')} {n}: {ap.local_label(x['start'])}")
     if not rows:
         print("no appointments")
 
@@ -170,21 +186,83 @@ def _client_token_for(aid):
     return snap.to_dict(), id_token(snap.get("userId"))
 
 
-def cmd_cancel(a):
-    d, tok = _client_token_for(a.appointment)
-    r = api.post(f"/appointments/{a.appointment}/cancel", headers=auth(tok), json={"reason": a.reason})
+def _do(a, action, **body):
+    _, tok = _client_token_for(a.appointment)
+    r = api.post(f"/appointments/{a.appointment}/{action}", headers=auth(tok), json=body)
     print(r.status_code, r.json())
 
 
+def cmd_pay(a):
+    _do(a, "pay", amount=_client_token_for(a.appointment)[0]["fee"])
+
+
+def cmd_pick(a):
+    d, _ = _client_token_for(a.appointment)
+    slots = ((d.get("change") or d.get("offer")) or {}).get("slots", [])
+    if not 1 <= a.n <= len(slots):
+        die(f"{len(slots)} times are on offer")
+    _do(a, "pick", slotId=slots[a.n - 1]["slotId"])
+
+
+def cmd_cancel(a):
+    _, tok = _client_token_for(a.appointment)
+    o = api.get(f"/appointments/{a.appointment}/options", headers=auth(tok)).json()
+    if not o.get("canCancel"):
+        die("only a booked session can be cancelled; use withdraw")
+    print(f"refund   Rs {o['refund']:,} ({o['percent']}%, {o['why']})")
+    _do(a, "cancel", reason=a.reason, expect=o["refund"])
+
+
 def cmd_reschedule(a):
-    d, tok = _client_token_for(a.appointment)
+    d, _ = _client_token_for(a.appointment)
     slots = [s for s in free_slots(d["therapistId"]) if s.get("start") > d["start"]]
     if not slots:
         die("no later free slot")
-    s = slots[0]
-    mode = "online" if s.get("mode") in ("online", "both") else "in_person"
-    r = api.post(f"/appointments/{a.appointment}/reschedule", headers=auth(tok), json={"slotId": s.id, "mode": mode})
-    print(r.status_code, r.json(), "->", ap.local_label(s.get("start")))
+    print("asking for", ap.local_label(slots[0].get("start")))
+    _do(a, "reschedule", slotId=slots[0].id)
+
+
+def _earlier(v, by):
+    if isinstance(v, datetime):
+        return v - by
+    if isinstance(v, dict):
+        return {k: _earlier(x, by) for k, x in v.items()}
+    return [_earlier(x, by) for x in v] if isinstance(v, list) else v
+
+
+def cmd_pass_time(a):
+    """Every time on this one booking moves earlier, as if the hours had passed. Its
+    slots move with it. For demos: use it on test bookings only."""
+    ref = db().document(f"appointments/{a.appointment}")
+    snap = ref.get()
+    if not snap.exists:
+        die("no such appointment")
+    d, by = snap.to_dict(), timedelta(hours=a.hours)
+    tid, new_ids = d["therapistId"], {}
+    held = {i: ap.slot_ref(tid, i).get() for i in booking.held_ids(d)}
+    for i, s in held.items():
+        if s.exists:
+            start = s.get("start") - by
+            new_ids[i] = start.astimezone(TZ).strftime("%Y%m%d-%H%M")
+            there = ap.slot_ref(tid, new_ids[i]).get()
+            if there.exists and slot_booked(there.to_dict()) and there.to_dict().get("appointmentId") != a.appointment:
+                die(f"another booking is at {ap.local_label(start)}")
+    for i in new_ids:
+        ap.slot_ref(tid, i).update({"booked": False, "appointmentId": DELETE_FIELD})
+    for i, new in new_ids.items():
+        ap.slot_ref(tid, new).set({"start": held[i].get("start") - by, "end": held[i].get("end") - by, "booked": True,
+                                   "appointmentId": a.appointment, "simulated": True})
+
+    def rename(v):
+        if isinstance(v, dict):
+            return {k: new_ids.get(x, x) if k == "slotId" else rename(x) for k, x in v.items()}
+        return [rename(x) for x in v] if isinstance(v, list) else v
+
+    ref.update(rename(_earlier(d, by)))
+    booking.bring_up_to_date(a.appointment, ap.now())
+    d = ref.get().to_dict()
+    print(f"{a.hours:g} hours passed: {d['status']}, session {ap.local_label(d['start'])}"
+          + (f" ({d['closedReason']})" if d.get("closedReason") else ""))
 
 
 def cmd_history(a):
@@ -192,18 +270,29 @@ def cmd_history(a):
     t = db().document(f"therapists/{tid}").get().to_dict()
     uid, _ = client_account(a.client)
     now = datetime.now(timezone.utc)
+    fee = t["profile"].get("sessionFee") or 3000
     for i in range(a.count):
-        start = (now - timedelta(days=7 * (i + 1) + 1)).replace(minute=0, second=0, microsecond=0)
+        start = (now - timedelta(days=1 + i * 85 // max(a.count, 12))).replace(minute=0, second=0, microsecond=0) - timedelta(hours=i % 3)
+        late = i < a.broken
+        status = "Cancelled" if late else "Completed"
+        money = {"paid": fee, "refund": fee if late else 0, "payout": 0 if late else fee, "held": 0,
+                 "refundPercent": 100 if late else 0}
         ref = db().collection("appointments").document()
         ref.set({
             "userId": uid, "userDisplayName": a.client, "therapistId": tid,
             "therapistName": t["profile"].get("fullName", ""), "slotId": f"sim-{ref.id}",
-            "start": start, "end": start + timedelta(minutes=50), "mode": "online",
-            "status": "Completed" if i % 4 else "No-show", "note": "", "simulated": True,
-            "createdAt": SERVER_TIMESTAMP, "updatedAt": SERVER_TIMESTAMP,
-            "endedAt": start + timedelta(minutes=50), "endedBy": "therapist",
+            "start": start, "end": start + timedelta(minutes=50), "fee": fee, "status": status, "note": "",
+            "simulated": True, "createdAt": start - timedelta(days=5), "updatedAt": SERVER_TIMESTAMP,
+            "paidAt": start - timedelta(days=4), "confirmedAt": start - timedelta(days=4), "settledAt": start,
+            "money": money, "rating": None,
+            **({"cancelledBy": "therapist", "closedReason": "cancelled", "cancelledAt": start - timedelta(hours=5),
+                "broken": [reliability.broken_item("cancelled", 1.0, start - timedelta(hours=5),
+                                                   start - timedelta(hours=5), start)]} if late else
+               {"endedAt": start + timedelta(minutes=50), "endedBy": "therapist", "broken": []}),
         })
-        print("added    ", ap.local_label(start), "Completed" if i % 4 else "No-show")
+        print("added    ", ap.local_label(start), status)
+    m = reliability.refresh(tid, ap.now())
+    print(f"score     {m['score']} ({m['sessions']} sessions, {m['broken']:g} broken)")
 
 
 def _share_args(a):
@@ -285,8 +374,13 @@ def cmd_cleanup(_a):
         aids = []
         for s in db().collection("appointments").where("userId", "==", u.uid).stream():
             d = s.to_dict()
-            ap.free_slot(d, s.id)
-            nb = db().collection("notebooks").document(ap.notebook_id(d["therapistId"], u.uid))
+            for i in booking.held_ids(d):
+                slot = ap.slot_ref(d["therapistId"], i).get()
+                if slot.exists and slot.to_dict().get("appointmentId") == s.id:
+                    slot.reference.update({"booked": False, "appointmentId": DELETE_FIELD})
+            for pay in db().collection("payments").where("appointmentId", "==", s.id).stream():
+                pay.reference.delete()
+            nb = db().collection("notebooks").document(notebook_id(d["therapistId"], u.uid))
             db().recursive_delete(nb)
             s.reference.delete()
             aids.append(s.id)
@@ -312,26 +406,30 @@ def main():
     b.add_argument("--client", required=True)
     b.add_argument("--count", type=int, default=1)
     b.add_argument("--soonest", action="store_true", help="take the earliest slots, even on the same day")
-    b.add_argument("--mode", choices=["online", "in_person"])
     b.add_argument("--note", default="")
     b.add_argument("--in", dest="in_minutes", type=int, metavar="MIN",
-                   help="add an online time starting in MIN minutes and book it")
+                   help="add a time starting in MIN minutes and request it")
     sl = sub.add_parser("slot", help="add a free time for the Android app to book")
     sl.add_argument("--therapist", required=True)
     sl.add_argument("--in", dest="in_minutes", type=int, default=5, metavar="MIN",
                     help="minutes from now (default 5)")
-    sl.add_argument("--mode", choices=["online", "in_person", "both"], default="online")
     lst = sub.add_parser("list")
     lst.add_argument("--therapist", required=True)
     c = sub.add_parser("cancel")
     c.add_argument("--appointment", required=True)
     c.add_argument("--reason", default="Something came up.")
-    r = sub.add_parser("reschedule")
-    r.add_argument("--appointment", required=True)
+    for name in ("pay", "pick", "decline", "withdraw", "reschedule", "pass-time"):
+        x = sub.add_parser(name)
+        x.add_argument("--appointment", required=True)
+        if name == "pick":
+            x.add_argument("--n", type=int, default=1, help="which offered time (1 to 3)")
+        if name == "pass-time":
+            x.add_argument("--hours", type=float, required=True)
     h = sub.add_parser("history")
     h.add_argument("--therapist", required=True)
     h.add_argument("--client", required=True)
     h.add_argument("--count", type=int, default=4)
+    h.add_argument("--broken", type=int, default=0, help="how many were late cancellations by the therapist")
     j = sub.add_parser("join")
     j.add_argument("--appointment", required=True)
     j.add_argument("--seconds", type=int, default=3600, help="leave after this long")
@@ -353,6 +451,8 @@ def main():
     sub.add_parser("cleanup")
     a = p.parse_args()
     {"book": cmd_book, "slot": cmd_slot, "list": cmd_list, "cancel": cmd_cancel, "reschedule": cmd_reschedule,
+     "pay": cmd_pay, "pick": cmd_pick, "decline": lambda x: _do(x, "decline-offer"),
+     "withdraw": lambda x: _do(x, "withdraw"), "pass-time": cmd_pass_time,
      "history": cmd_history, "join": cmd_join, "journal": cmd_journal, "share": cmd_share,
      "revoke": lambda x: cmd_share(x, revoke=True), "cleanup": cmd_cleanup}[a.cmd](a)
 

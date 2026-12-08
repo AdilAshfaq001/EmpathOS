@@ -43,7 +43,7 @@ def test_register_creates_draft_therapist_without_contact_details(world):
     assert world.auth.get_user(uid).custom_claims == {"role": "therapist"}
     t = world.db.raw(f"therapists/{uid}")
     assert t["verificationStatus"] == "Draft" and t["published"] is False
-    assert "example.com" not in repr(t) and "300" not in repr(t)
+    assert "example.com" not in repr(t) and "1234567" not in repr(t)
     assert world.db.raw(f"therapists/{uid}/private/account") == {"email": "dr.test@example.com", "phone": "+92 300 1234567"}
     r = world.api.post("/therapists/register", json={"fullName": "Dup", "email": "dr.test@example.com",
                                                      "password": "Correct-horse-9", "phone": "+92 300 1234567",

@@ -12,6 +12,7 @@ import {
   searchTerms,
 } from '../../lib/notebooks'
 import { colorFor } from '../../lib/format'
+import { useCached } from '../../lib/useCached'
 
 function Marked({ text, terms }) {
   return highlight(text, terms).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))
@@ -104,8 +105,8 @@ function Results({ q, entries, rows, filters, now }) {
 }
 
 export default function Notebooks() {
-  const [rows, setRows] = useState(null)
-  const [error, setError] = useState('')
+  const { data, error } = useCached('notebooks', nbApi.list)
+  const rows = data?.notebooks
   const [q, setQ] = useState('')
   const [tag, setTag] = useState('')
   const [days, setDays] = useState(0)
@@ -113,17 +114,6 @@ export default function Notebooks() {
   const [searchError, setSearchError] = useState('')
   const now = useMemo(() => new Date(), [])
   const searching = q.trim().length >= 2
-
-  useEffect(() => {
-    let live = true
-    nbApi
-      .list()
-      .then((r) => live && setRows(r.notebooks))
-      .catch((e) => live && setError(e.message))
-    return () => {
-      live = false
-    }
-  }, [])
 
   // The decrypted text is fetched once, the first time a search is typed, and kept only in memory.
   const needText = searching && entries === null && !searchError

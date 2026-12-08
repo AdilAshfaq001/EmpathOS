@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'data/models.dart';
 import 'features/appointments/appointment_detail_screen.dart';
 import 'features/appointments/appointments_screen.dart';
+import 'features/appointments/pay_screen.dart';
 import 'features/auth/auth_screens.dart';
 import 'features/call/call_screen.dart';
 import 'features/call/precall_screen.dart';
@@ -17,6 +18,8 @@ import 'features/journal/journal_list_screen.dart';
 import 'features/journal/journal_search_screen.dart';
 import 'features/journal/journal_widgets.dart';
 import 'features/journal/pin_screen.dart';
+import 'features/me/booking_rules_screen.dart';
+import 'features/me/me_screen.dart';
 import 'features/notifications/notifications_screen.dart';
 import 'features/therapists/booking_screen.dart';
 import 'features/therapists/discover_screen.dart';
@@ -37,6 +40,9 @@ String? redirectFor(AsyncValue<AppUser?> session, String location) {
   return null;
 }
 
+/// The bottom bar's screens switch in place instead of sliding in.
+Page<void> _tab(GoRouterState s, Widget child) => NoTransitionPage<void>(key: s.pageKey, child: child);
+
 final routerProvider = Provider<GoRouter>((ref) {
   final session = ValueNotifier<AsyncValue<AppUser?>>(const AsyncLoading());
   ref.listen(sessionProvider, (_, next) => session.value = next, fireImmediately: true);
@@ -55,11 +61,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/forgot', builder: (_, _) => const ForgotPasswordScreen()),
       GoRoute(
         path: '/',
-        builder: (_, _) => const HomeScreen(),
+        pageBuilder: (_, s) => _tab(s, const HomeScreen()),
         routes: [
           GoRoute(
+            path: 'me',
+            pageBuilder: (_, s) => _tab(s, const MeScreen()),
+            routes: [GoRoute(path: 'booking', builder: (_, _) => const BookingRulesScreen())],
+          ),
+          GoRoute(
             path: 'therapists',
-            builder: (_, _) => const DiscoverScreen(),
+            pageBuilder: (_, s) => _tab(s, const DiscoverScreen()),
             routes: [
               GoRoute(
                 path: ':tid',
@@ -70,6 +81,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                     builder: (_, s) => BookingScreen(
                       therapistId: s.pathParameters['tid']!,
                       rescheduleId: s.uri.queryParameters['reschedule'],
+                      slotId: s.uri.queryParameters['slot'],
                     ),
                   ),
                 ],
@@ -78,12 +90,17 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: 'appointments',
-            builder: (_, s) => AppointmentsScreen(showPast: s.uri.queryParameters['tab'] == 'past'),
+            pageBuilder: (_, s) =>
+                _tab(s, AppointmentsScreen(showPast: s.uri.queryParameters['tab'] == 'past')),
             routes: [
               GoRoute(
                 path: ':aid',
                 builder: (_, s) => AppointmentDetailScreen(appointmentId: s.pathParameters['aid']!),
                 routes: [
+                  GoRoute(
+                    path: 'pay',
+                    builder: (_, s) => PayScreen(appointmentId: s.pathParameters['aid']!),
+                  ),
                   GoRoute(
                     path: 'precall',
                     builder: (_, s) => PreCallScreen(appointmentId: s.pathParameters['aid']!),
@@ -106,7 +123,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: 'notifications', builder: (_, _) => const NotificationsScreen()),
           GoRoute(
             path: 'journal',
-            builder: (_, _) => const JournalListScreen(),
+            pageBuilder: (_, s) => _tab(s, const JournalListScreen()),
             routes: [
               GoRoute(path: 'new', builder: (_, _) => const EntryEditorScreen()),
               GoRoute(path: 'search', builder: (_, _) => const JournalSearchScreen()),

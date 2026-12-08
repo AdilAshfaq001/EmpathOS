@@ -31,20 +31,22 @@ class Api {
   final Duration timeout;
   final http.Client _http;
 
-  Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async {
+  Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) => _send(
+        (headers) => _http.post(Uri.parse('$baseUrl$path'), headers: headers, body: jsonEncode(body ?? const {})),
+      );
+
+  Future<Map<String, dynamic>> get(String path, [Map<String, String>? query]) => _send(
+        (headers) => _http.get(Uri.parse('$baseUrl$path').replace(queryParameters: query), headers: headers),
+      );
+
+  Future<Map<String, dynamic>> _send(Future<http.Response> Function(Map<String, String> headers) request) async {
     final tok = await token();
     final http.Response r;
     try {
-      r = await _http
-          .post(
-            Uri.parse('$baseUrl$path'),
-            headers: {
-              'Content-Type': 'application/json',
-              if (tok != null) 'Authorization': 'Bearer $tok',
-            },
-            body: jsonEncode(body ?? const {}),
-          )
-          .timeout(timeout);
+      r = await request({
+        'Content-Type': 'application/json',
+        if (tok != null) 'Authorization': 'Bearer $tok',
+      }).timeout(timeout);
     } on TimeoutException {
       throw const ApiError(0, "EmpathOS didn't answer in time. Check your connection and try again.");
     } on Exception {

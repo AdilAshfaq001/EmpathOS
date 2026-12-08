@@ -24,9 +24,12 @@ comes in a later phase.
 
 ### For clients (Android app)
 - **Find a therapist:** only verified psychiatrists (PMDC) and clinical psychologists (HEC) who have published a
-  profile. Search, concern filters and the next open time.
-- **Book a session:** live open times, video or in person, an optional note, and changing or cancelling until the start.
-- **Video sessions:** a pre-call check, a waiting room, a two-person LiveKit call, and a star rating afterwards.
+  profile. Search, concern and language filters, sorting, public reviews, and how many sessions each therapist keeps.
+- **Book a video session:** request a time, then pay when the therapist accepts (a demo payment, no real money). The
+  therapist can offer other times instead.
+- **Cancel or reschedule:** the app shows the exact refund before you confirm. If a therapist cancels, you get a full
+  refund and other therapists free around that time.
+- **Video sessions:** a pre-call check, a waiting room, a two-person LiveKit call, and an optional review afterwards.
   Emergency numbers are one tap away during a call.
 - **Journal:**
   - write, edit and delete entries, also offline (entries upload by themselves later, exactly once);
@@ -43,8 +46,10 @@ comes in a later phase.
 ### For therapists (web portal)
 - **Join and get verified:** email verification, an authenticator app (2FA) and uploaded credentials for an admin to
   review.
-- **Profile and availability:** a public profile, weekly hours that become bookable times, and time off.
-- **Appointments:** accept or reject requests, see today's sessions, and a dashboard of sessions per month.
+- **Profile and availability:** a public profile with one session length and one fee, weekly hours that become bookable times, and time off.
+- **Appointments:** accept, decline or offer other times, with reply deadlines; reschedule or cancel, with the effect on
+  the score shown first; and a dashboard of sessions per month.
+- **Reliability:** the score clients see, what counted against it and when that drops off, and the booking rules.
 - **Video sessions** in the browser, with the client's attendance read from LiveKit and automatic no-show handling.
 - **Notebook:**
   - encrypted clinical notes (SOAP and other templates) that save as you type;
@@ -63,7 +68,7 @@ comes in a later phase.
   encrypted with a master key that lives only on the server.
 - **The client decides what is shared.** Therapists see only the entries a client shares, and lose access as soon as
   sharing stops.
-- **Voice stays on the device.** Speech recognition runs on the phone, and no recording is kept.
+- **Voice recordings aren't kept.** Speech is streamed through the backend to Deepgram, and only the text is saved.
 - **Firestore security rules:** the apps write only their own data (journal entries and shares). Bookings,
   statuses, verification and notes go through the backend.
 - **Booked times stay private:** a booked time says only that it is taken, never who booked it.
@@ -136,17 +141,17 @@ The Firebase settings in this repository point to the project's own Firebase pro
 
 | Suite | Tests |
 |---|---|
-| Backend unit tests (in-memory fakes for Firestore, Auth, LiveKit and Gemini) | 138 passing |
-| Portal unit tests (Vitest + Testing Library) | 93 passing |
-| App unit and widget tests (`flutter test`) | 202 passing |
+| Backend unit tests (in-memory fakes for Firestore, Auth, LiveKit and Gemini) | 251 passing |
+| Portal unit tests (Vitest + Testing Library) | 123 passing |
+| App unit and widget tests (`flutter test`) | 250 passing |
 | Live system tests: the real Firebase project, LiveKit and Gemini, the portal in Microsoft Edge (Playwright), and the app on a real Android tablet | 6 suites |
 
 The live system tests cover the whole path:
 - a therapist joins, is verified and publishes;
-- a client books from the app;
+- a client requests a session from the app and pays (demo) once it is accepted;
 - both hold a real video call while the therapist writes notes;
 - journals with formatting and photos are written offline and upload once, shared and unshared, exported and locked;
-- a spoken entry is turned into text on the device.
+- a spoken entry is turned into text while it plays.
 
 See [DEVELOPMENT.md](DEVELOPMENT.md#tests).
 
@@ -155,11 +160,12 @@ See [DEVELOPMENT.md](DEVELOPMENT.md#tests).
 | Area | Status |
 |---|---|
 | Therapist onboarding, admin review, profiles and availability | Done |
-| Booking, appointments, notifications (in-app) | Done |
+| Booking with offers, refunds, rescheduling, reliability score, reviews and in-app notifications | Done |
 | Video sessions (LiveKit) with attendance and no-shows | Done |
 | Encrypted notebook, templates, follow-ups | Done |
 | Journal: formatting, photos, prompts, offline, sharing, insights, PIN lock, PDF export, voice | Done |
 | AI companion (avatar, voice conversation, memory, emotion detection) | Planned |
+| Real payments (paying is a demo now) | Planned |
 | Therapist guidance for the companion, Wellness Hub, full Safety Hub, push notifications | Planned |
 
 Details:

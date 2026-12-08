@@ -1,7 +1,7 @@
 // End to end on a real Android device: sign up, find the therapist, book,
-// see the request confirmed, pass the pre-call check, wait in the waiting
-// room, see the therapist's video, rate the session after they end it, and
-// find both updates (confirmed, ended) in the notifications list.
+// agree to how booking works, pay (demo) once the therapist accepts, pass the pre-call check, wait in the waiting
+// room, see the therapist's video, review the session after they end it, and
+// find both updates (accepted, ended) in the notifications list.
 //
 // Run by api/tests/system/test_04_app_on_device.py, which starts the backend,
 // creates the therapist and their open time, and plays the therapist (accepts
@@ -11,6 +11,8 @@ import 'package:empathos_app/firebase_options.dart';
 import 'package:empathos_app/main.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:empathos_app/ui/format.dart';
+import 'package:empathos_app/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -40,9 +42,14 @@ Finder _button(String label) => find.ancestor(
     );
 
 /// A banner (an in-app notification, such as a reminder from the backend's
-/// scheduler) can sit over the lower part of a page for a few seconds; a
-/// person would swipe it away before tapping.
-void _clearBanners(WidgetTester tester) {
+/// scheduler) can sit over the top of a page for a few seconds; a person would
+/// close it before tapping. Short messages at the bottom are cleared too.
+Future<void> _clearBanners(WidgetTester tester) async {
+  final close = find.byKey(const ValueKey('banner-close'));
+  if (close.evaluate().isNotEmpty) {
+    await tester.tap(close, warnIfMissed: false);
+    await tester.pump(const Duration(milliseconds: 500));
+  }
   for (final m in tester.stateList<ScaffoldMessengerState>(find.byType(ScaffoldMessenger))) {
     m
       ..clearSnackBars()
@@ -51,7 +58,7 @@ void _clearBanners(WidgetTester tester) {
 }
 
 Future<void> _tap(WidgetTester tester, Finder f) async {
-  _clearBanners(tester);
+  await _clearBanners(tester);
   await tester.ensureVisible(f.first);
   await tester.pump();
   await tester.tap(f.first);
@@ -93,27 +100,43 @@ void main() {
     await _until(tester, find.byType(TextField), 'the therapist list');
     await _type(tester, find.byType(TextField), _therapist);
     // find.text also matches the search box, which now holds the name: tap the card.
-    final card = find.widgetWithText(Card, _therapist);
+    final card = find.widgetWithText(InkWell, _therapist);
     await _until(tester, card, 'the therapist in the list');
-    expect(find.descendant(of: card, matching: find.text('Degree verified with HEC')), findsOneWidget);
     await _tap(tester, card);
     await _until(tester, _button('See available times'), 'the profile');
-    expect(find.text('Degree verified with HEC'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1)); // the page transition
+    final badge = find.text('Degree verified with HEC');
+    await tester.dragUntilVisible(badge, find.byType(Scrollable).last, const Offset(0, -200));
+    expect(badge, findsOneWidget);
     await _tap(tester, _button('See available times'));
 
     // ---- the one open time (the test adds it once the app is running)
-    final chip = find.byWidgetPredicate((w) => w is ChoiceChip && '${w.key}'.contains('slot-'));
+    final chip = find.byWidgetPredicate((w) => w is SlotButton && !w.slot.booked);
     await _until(tester, chip, 'the open time', seconds: 90);
     await _tap(tester, chip);
-    await _tap(tester, _button('Request booking'));
-    await _until(tester, find.textContaining('Waiting for $_therapist to confirm'), 'the Pending appointment');
+    await _tap(tester, find.textContaining('Request today,').evaluate().isEmpty
+        ? find.textContaining('Request tomorrow,') // run just before midnight
+        : find.textContaining('Request today,'));
+
+    // ---- the first request explains how booking works
+    await _until(tester, find.byKey(const ValueKey('understand')), 'how booking works');
+    await _tap(tester, find.byKey(const ValueKey('understand')));
+    await _until(tester, _button('Send request'), 'Send request');
+    await _tap(tester, _button('Send request'));
+    await _until(tester, find.text('Waiting for ${shortName(_therapist)}'), 'the request');
     _mark('requested');
 
-    // ---- the therapist accepts: the open appointment updates live and Join opens
+    // ---- the therapist accepts: the open session updates live; pay, and Join opens
     // (the notification is checked in the list at the end)
-    await _until(tester, _button('Join call'), 'the confirmation (Join to open)', seconds: 180);
-    expect(find.text('Confirmed'), findsOneWidget);
-    _mark('confirmed');
+    await _until(tester, find.text('${shortName(_therapist)} accepted your request'), 'the acceptance', seconds: 180);
+    _mark('accepted');
+    await _tap(tester, find.textContaining('Pay Rs'));
+    await _until(tester, find.text('Demo payment, no real money'), 'the payment screen');
+    await tester.pump(const Duration(seconds: 1)); // the page transition
+    await _tap(tester, find.textContaining('Pay Rs').last);
+    await _until(tester, _button('Join call'), 'the booked session (Join to open)');
+    expect(find.text("You're booked"), findsOneWidget);
+    _mark('booked');
     await _tap(tester, _button('Join call'));
 
     // ---- pre-call check: preview, mic, the not-recorded notice
@@ -129,22 +152,25 @@ void main() {
     await _until(tester, find.bySemanticsLabel("$_therapist's video"), "the therapist's video", seconds: 120);
     _mark('in-call');
 
-    // ---- the therapist ends the session: then the rating
-    await _until(tester, find.text('How did the session feel?'), 'the rating screen', seconds: 180);
+    // ---- the therapist ends the session early: was that fine? Then the review
+    await _until(tester, _button('Yes, I agreed'), 'the question about ending early', seconds: 180);
+    _mark('early-end');
+    await _tap(tester, _button('Yes, I agreed'));
+    await _until(tester, find.text('How did the session feel?'), 'the rating screen');
     _mark('rating');
     await _tap(tester, find.byTooltip('5 stars'));
+    await _type(tester, find.byType(TextField), 'Listened with care.');
     await _tap(tester, _button('Submit'));
-    await _until(tester, find.text('Session completed. You rated it 5 stars.'), 'the saved rating');
+    await _until(tester, find.text('You gave it 5 stars.'), 'the saved review');
     _mark('rated');
 
-    // ---- back Home; the notifications list has the confirmation and the end of the session
-    for (var i = 0; i < 3 && find.text('Hello, App').evaluate().isEmpty; i++) {
-      await _tap(tester, find.byTooltip('Back'));
-      await tester.pump(const Duration(seconds: 1)); // the page transition
-    }
+    // ---- back to My sessions, then Home; the notifications list has the acceptance and the end of the session
+    await _tap(tester, find.byTooltip('Back'));
+    await tester.pump(const Duration(seconds: 1)); // the page transition
+    await _tap(tester, find.descendant(of: find.byType(NavigationBar), matching: find.text('Home')));
     await _until(tester, find.text('Hello, App'), 'Home');
     await _tap(tester, find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').startsWith('Notifications')));
-    await _until(tester, find.textContaining('$_therapist confirmed your session'), 'the confirmation in Notifications');
+    await _until(tester, find.textContaining('$_therapist accepted your request'), 'the acceptance in Notifications');
     await _until(tester, find.text('Your session with $_therapist has ended. How did it go?'), 'the end in Notifications');
     _mark('notifications');
 

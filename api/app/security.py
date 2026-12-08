@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from fastapi import Depends, HTTPException, Request, status
 
-from .firebase import db, fb_auth
+from .firebase import db, fb_auth, together
 
 STAFF_ROLES = {"therapist", "admin"}
 
@@ -43,6 +43,7 @@ class Principal:
     name: str = ""
     claims: dict = field(default_factory=dict)
     therapist: dict | None = None  # therapists/{uid} data, for therapists
+    account: object = None  # their users/{uid} or therapists/{uid} snapshot, read with the sign-in check
 
 
 def _unauthorized(msg="Please sign in again."):
@@ -53,20 +54,35 @@ def _forbidden(msg="You don't have access to this."):
     return HTTPException(status.HTTP_403_FORBIDDEN, msg)
 
 
-def _verify(token: str) -> dict:
+def _verify(token: str, check_revoked: bool = True) -> dict:
     try:
-        return fb_auth().verify_id_token(token, check_revoked=True, clock_skew_seconds=TOKEN_CLOCK_SKEW_SECONDS)
+        return fb_auth().verify_id_token(token, check_revoked=check_revoked, clock_skew_seconds=TOKEN_CLOCK_SKEW_SECONDS)
     except fb_auth().RevokedIdTokenError:
         raise _unauthorized("Your session was ended. Please sign in again.")
     except Exception:
         raise _unauthorized()
 
 
-def _decode(request: Request) -> dict:
+_ACCOUNTS = {"user": "users", "therapist": "therapists"}
+
+
+def _authenticate(request: Request) -> Principal:
+    """Whose token this is. Checking that it wasn't revoked and reading the account's
+    document are both a trip to Google, so they go together; a revoked token still
+    ends in a 401 whatever the document says."""
     header = request.headers.get("Authorization", "")
     if not header.startswith("Bearer "):
         raise _unauthorized()
-    return _verify(header[7:])
+    token = header[7:]
+    claims = _verify(token, check_revoked=False)  # signature and expiry: no network needed
+    col = _ACCOUNTS.get(claims.get("role", ""))
+    if not col:
+        return _principal(_verify(token))
+    claims, account = together(lambda read: read(), (
+        lambda: _verify(token), lambda: db().collection(col).document(claims["uid"]).get()))
+    p = _principal(claims)
+    p.account = account
+    return p
 
 
 def bearer_principal(authorization: str) -> Principal:
@@ -92,22 +108,27 @@ def _principal(claims: dict) -> Principal:
 
 def signed_in(request: Request) -> Principal:
     """Any valid Firebase session (used to give a brand-new app account its role)."""
-    return _principal(_decode(request))
+    return _authenticate(request)
 
 
 def app_user(request: Request) -> Principal:
     """A client using the Android app (role=user). No 2FA for users (section 3.1)."""
-    p = _principal(_decode(request))
+    return _app_user(_authenticate(request))
+
+
+def _app_user(p: Principal) -> Principal:
     if p.role != "user":
         raise _forbidden()
-    snap = db().collection("users").document(p.uid).get()
-    p.name = (snap.to_dict() or {}).get("displayName", "") if snap.exists else ""
+    p.name = (p.account.to_dict() or {}).get("displayName", "") if p.account.exists else ""
     return p
 
 
 def staff_pre_mfa(request: Request) -> Principal:
     """Therapist or admin with verified email, before the TOTP step."""
-    p = _principal(_decode(request))
+    return _staff_pre_mfa(_authenticate(request))
+
+
+def _staff_pre_mfa(p: Principal) -> Principal:
     if p.role not in STAFF_ROLES:
         raise _forbidden()
     if not p.email_verified:
@@ -123,7 +144,11 @@ def staff_pre_mfa(request: Request) -> Principal:
 
 
 def staff(request: Request) -> Principal:
-    p = staff_pre_mfa(request)
+    return _staff(_authenticate(request))
+
+
+def _staff(p: Principal) -> Principal:
+    p = _staff_pre_mfa(p)
     if not p.mfa:
         raise _forbidden("Two-step sign-in is required.")
     return p
@@ -132,10 +157,9 @@ def staff(request: Request) -> Principal:
 def therapist(p: Principal = Depends(staff)) -> Principal:
     if p.role != "therapist":
         raise _forbidden()
-    snap = db().collection("therapists").document(p.uid).get()
-    if not snap.exists:
+    if not p.account.exists:
         raise _forbidden("Therapist account not found.")
-    p.therapist = snap.to_dict()
+    p.therapist = p.account.to_dict()
     p.name = p.therapist.get("profile", {}).get("fullName", p.name)
     if p.therapist.get("verificationStatus") == SUSPENDED:
         raise _forbidden("This account is suspended.")
@@ -157,11 +181,11 @@ def admin(p: Principal = Depends(staff)) -> Principal:
 
 def participant(request: Request) -> Principal:
     """Either side of an appointment: an app user, or a therapist with 2FA."""
-    role = _decode(request).get("role", "")
-    if role == "user":
-        return app_user(request)
-    if role == "therapist":
-        return therapist(staff(request))
+    p = _authenticate(request)
+    if p.role == "user":
+        return _app_user(p)
+    if p.role == "therapist":
+        return therapist(_staff(p))
     raise _forbidden()
 
 

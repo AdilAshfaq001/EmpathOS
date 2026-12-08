@@ -33,7 +33,7 @@ def _past(w, nid, aid, minutes=60):
 
 def test_accept_creates_encrypted_notebook_and_session_page(world, pair):
     tid, ttok, uid, utok = pair
-    aid, nid = world.book_and_accept(tid, ttok, utok, world.now() + timedelta(days=1))
+    aid, nid = world.book(tid, ttok, utok, world.now() + timedelta(days=1))
     assert nid == f"{tid}_{uid}"
     raw_nb = world.db.raw(f"notebooks/{nid}")
     raw_pg = world.db.raw(f"notebooks/{nid}/pages/{aid}")
@@ -45,7 +45,7 @@ def test_accept_creates_encrypted_notebook_and_session_page(world, pair):
 
 def test_saved_page_is_ciphertext_in_firestore(world, pair):
     tid, ttok, uid, utok = pair
-    aid, nid = world.book_and_accept(tid, ttok, utok, world.now() + timedelta(days=1))
+    aid, nid = world.book(tid, ttok, utok, world.now() + timedelta(days=1))
     secret = "<h3>Subjective</h3><p>Reports panic attacks before exams</p>"
     r = _save(world, ttok, nid, aid, secret, tags=["Anxiety ", "anxiety", "Follow-up needed"])
     assert r.status_code == 200 and r.json()["rev"] == 1
@@ -59,7 +59,7 @@ def test_saved_page_is_ciphertext_in_firestore(world, pair):
 
 def test_only_the_owning_therapist_can_open_it(world, pair):
     tid, ttok, uid, utok = pair
-    aid, nid = world.book_and_accept(tid, ttok, utok, world.now() + timedelta(days=1))
+    aid, nid = world.book(tid, ttok, utok, world.now() + timedelta(days=1))
     _, other_t = world.therapist("Dr. Other")
     _, admin_tok = world.admin()
     _, unverified = world.therapist("Dr. New", status="Under review")
@@ -75,7 +75,7 @@ def test_only_the_owning_therapist_can_open_it(world, pair):
 
 def test_stale_autosave_is_refused(world, pair):
     tid, ttok, uid, utok = pair
-    aid, nid = world.book_and_accept(tid, ttok, utok, world.now() + timedelta(days=1))
+    aid, nid = world.book(tid, ttok, utok, world.now() + timedelta(days=1))
     assert _save(world, ttok, nid, aid, "<p>one</p>", rev=0).json()["rev"] == 1
     r = _save(world, ttok, nid, aid, "<p>from another tab</p>", rev=0)
     assert r.status_code == 409 and "another window" in r.json()["detail"]
@@ -84,7 +84,7 @@ def test_stale_autosave_is_refused(world, pair):
 
 def test_finalize_locks_page_and_addenda_are_dated(world, pair):
     tid, ttok, uid, utok = pair
-    aid, nid = world.book_and_accept(tid, ttok, utok, world.now() + timedelta(days=1))
+    aid, nid = world.book(tid, ttok, utok, world.now() + timedelta(days=1))
     _save(world, ttok, nid, aid, "<p>Plan: wind-down routine</p>")
     r = world.api.post(f"/notebooks/{nid}/pages/{aid}/finalize", headers=world.h(ttok))
     assert r.status_code == 409 and "started" in r.json()["detail"]  # session hasn't happened yet
@@ -112,9 +112,9 @@ def test_followups_carry_over_until_ticked(world, pair):
     """AC3: follow-ups left unticked in session 2 appear on session 3's page."""
     tid, ttok, uid, utok = pair
     base = world.now() + timedelta(days=1)
-    a1, nid = world.book_and_accept(tid, ttok, utok, base)
-    a2, _ = world.book_and_accept(tid, ttok, utok, base + timedelta(days=7))
-    a3, _ = world.book_and_accept(tid, ttok, utok, base + timedelta(days=14))
+    a1, nid = world.book(tid, ttok, utok, base)
+    a2, _ = world.book(tid, ttok, utok, base + timedelta(days=7))
+    a3, _ = world.book(tid, ttok, utok, base + timedelta(days=14))
     add = lambda text, page: world.api.post(f"/notebooks/{nid}/followups", headers=world.h(ttok),
                                             json={"text": text, "pageId": page}).json()["id"]
     f_open = add("Ask about the wind-down plan", a2)
@@ -140,8 +140,8 @@ def test_followups_carry_over_until_ticked(world, pair):
 def test_session_numbers_follow_appointment_time(world, pair):
     tid, ttok, uid, utok = pair
     base = world.now() + timedelta(days=1)
-    later, nid = world.book_and_accept(tid, ttok, utok, base + timedelta(days=7))
-    earlier, _ = world.book_and_accept(tid, ttok, utok, base)
+    later, nid = world.book(tid, ttok, utok, base + timedelta(days=7))
+    earlier, _ = world.book(tid, ttok, utok, base)
     assert world.db.raw(f"notebooks/{nid}/pages/{earlier}")["sessionNumber"] == 1
     assert world.db.raw(f"notebooks/{nid}/pages/{later}")["sessionNumber"] == 2
     assert world.db.raw(f"notebooks/{nid}/pages/{later}")["title"].startswith("Session 2 · ")
@@ -156,8 +156,8 @@ def test_session_numbers_follow_appointment_time(world, pair):
 def test_written_pages_survive_cancellation(world, pair):
     tid, ttok, uid, utok = pair
     base = world.now() + timedelta(days=1)
-    written, nid = world.book_and_accept(tid, ttok, utok, base)
-    with_fu, _ = world.book_and_accept(tid, ttok, utok, base + timedelta(days=1))
+    written, nid = world.book(tid, ttok, utok, base)
+    with_fu, _ = world.book(tid, ttok, utok, base + timedelta(days=1))
     _save(world, ttok, nid, written, "<p>Prep notes</p>")
     world.api.post(f"/notebooks/{nid}/followups", headers=world.h(ttok), json={"text": "x", "pageId": with_fu})
     for aid in (written, with_fu):
@@ -167,7 +167,7 @@ def test_written_pages_survive_cancellation(world, pair):
 
 def test_pinned_summary_and_its_versions(world, pair):
     tid, ttok, uid, utok = pair
-    aid, nid = world.book_and_accept(tid, ttok, utok, world.now() + timedelta(days=1))
+    aid, nid = world.book(tid, ttok, utok, world.now() + timedelta(days=1))
     put = lambda text: world.api.put(f"/notebooks/{nid}/summary", headers=world.h(ttok), json={"text": text})
     assert put("Second-year student, exam stress.").status_code == 200
     assert world.api.get(f"/notebooks/{nid}", headers=world.h(ttok)).json()["pinnedSummary"] == "Second-year student, exam stress."
@@ -186,7 +186,7 @@ def test_pinned_summary_and_its_versions(world, pair):
 
 def test_free_pages_are_editable_with_history(world, pair):
     tid, ttok, uid, utok = pair
-    aid, nid = world.book_and_accept(tid, ttok, utok, world.now() + timedelta(days=1))
+    aid, nid = world.book(tid, ttok, utok, world.now() + timedelta(days=1))
     r = world.api.post(f"/notebooks/{nid}/pages", headers=world.h(ttok),
                        json={"title": "Treatment plan", "content": "<p>v1</p>", "tags": ["Plan"]})
     assert r.status_code == 201
@@ -205,7 +205,7 @@ def test_free_pages_are_editable_with_history(world, pair):
 
 def test_list_and_search_text(world, pair):
     tid, ttok, uid, utok = pair
-    aid, nid = world.book_and_accept(tid, ttok, utok, world.now() + timedelta(days=1))
+    aid, nid = world.book(tid, ttok, utok, world.now() + timedelta(days=1))
     _save(world, ttok, nid, aid, "<h3>Plan</h3><p>Try <strong>box breathing</strong> nightly</p>")
     world.api.put(f"/notebooks/{nid}/summary", headers=world.h(ttok), json={"text": "Exam stress"})
     world.api.post(f"/notebooks/{nid}/followups", headers=world.h(ttok), json={"text": "Check sleep", "pageId": aid})

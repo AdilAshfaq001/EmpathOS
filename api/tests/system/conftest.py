@@ -32,6 +32,7 @@ import pyotp  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import video  # noqa: E402
+from app import booking_rules as rules
 from app.firebase import db, fb_auth  # noqa: E402
 from app.main import app  # noqa: E402
 from app.slots import TZ  # noqa: E402
@@ -48,7 +49,7 @@ def pdf(n=2500):
     return b"%PDF-1.4\n" + secrets.token_bytes(n)
 
 
-EVERY_DAY = {d: [{"start": "10:00", "end": "13:00", "mode": "online"}]
+EVERY_DAY = {d: [{"start": "10:00", "end": "13:00"}]
              for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")}
 HEC = {"degree": "MPhil Clinical Psychology", "university": "University of the Punjab", "year": 2017,
        "attestationType": "HEC e-attestation", "hecStampNumber": "HEC-AT-2017-55821"}
@@ -145,7 +146,8 @@ class Live:
             r = self.api.post("/therapists/me/credentials/files", headers=t.h, data={"kind": kind},
                               files={"file": (f"{kind}.{ext}", data, "application/octet-stream")})
             assert r.status_code == 201, r.text
-        r = self.api.post("/therapists/me/credentials", headers=t.h, json={"cnic": "35202-1234567-1", "hec": HEC})
+        cnic = f"35202-{secrets.randbelow(10**7):07d}-{secrets.randbelow(10)}"  # a suspension follows the CNIC
+        r = self.api.post("/therapists/me/credentials", headers=t.h, json={"cnic": cnic, "hec": HEC})
         assert r.status_code == 201, r.text
         self.paths.append(f"evidence/{r.json()['caseId']}")
         assert self.api.get(f"/admin/cases/{t.uid}", headers=admin.h).status_code == 200
@@ -158,11 +160,12 @@ class Live:
         r = self.api.put("/therapists/me/profile", headers=t.h, json={
             "title": "Clinical psychologist", "yearsExperience": 9,
             "about": "I help students and young adults with stress, anxiety and sleep.",
-            "specialties": ["Anxiety", "Sleep"], "languages": ["English", "Urdu"], "sessionFee": 3000})
+            "specialties": ["Anxiety", "Sleep"], "gender": "female", "languages": ["English", "Urdu"], "sessionFee": 3000})
         assert r.status_code == 200, r.text
         r = self.api.put("/therapists/me/schedule", headers=t.h,
                          json={"sessionMinutes": 50, "bufferMinutes": 10, "weekly": EVERY_DAY})
         assert r.status_code == 200, r.text
+        assert self.api.post("/therapists/me/booking-rules", headers=t.h).status_code == 200
         if publish:
             r = self.api.post("/therapists/me/publish", headers=t.h, json={"published": True})
             assert r.status_code == 200, r.text
@@ -173,14 +176,26 @@ class Live:
         self.paths.append(f"users/{u.uid}")
         r = self.api.post("/users/me/init", headers=h(id_token(u.uid)), json={"displayName": name})
         assert r.status_code == 200, r.text
+        db().document(f"users/{u.uid}/consents/bookingRules").set({"noticeVersion": rules.VERSION})
         return Person(u.uid, name, id_token(u.uid))  # a fresh token carries role=user
 
+    def accept_and_pay(self, aid: str, t: Staff, c: Person) -> dict:
+        """The therapist accepts and the client pays: the session is booked."""
+        r = self.api.post(f"/appointments/{aid}/accept", headers=t.h)
+        assert r.status_code == 200 and r.json()["status"] == "Accepted", r.text
+        return self.pay(aid, c)
+
+    def pay(self, aid: str, c: Person) -> dict:
+        r = self.api.post(f"/appointments/{aid}/pay", headers=c.h, json={"amount": self.appt(aid)["fee"]})
+        assert r.status_code == 200 and r.json()["status"] == "Confirmed", r.text
+        return self.appt(aid)
+
     # ------------------------------------------------------------------ data
-    def slot(self, t: Staff, start: datetime, minutes: int = 50, mode: str = "online") -> str:
+    def slot(self, t: Staff, start: datetime, minutes: int = 50) -> str:
         """A bookable time, as the schedule generator would write it."""
         sid = start.astimezone(TZ).strftime("%Y%m%d-%H%M")
         db().document(f"therapists/{t.uid}/availability/{sid}").set(
-            {"start": start, "end": start + timedelta(minutes=minutes), "mode": mode, "booked": False})
+            {"start": start, "end": start + timedelta(minutes=minutes), "booked": False})
         return sid
 
     def seed_appointment(self, t: Staff, c: Person, **over) -> str:
@@ -188,7 +203,7 @@ class Live:
         start = over.pop("start", datetime.now(timezone.utc) - timedelta(minutes=5))
         ref = db().collection("appointments").document()
         ref.set({"userId": c.uid, "userDisplayName": c.name, "therapistId": t.uid, "therapistName": "Dr. Sys Test",
-                 "slotId": f"sys-{ref.id}", "start": start, "end": start + timedelta(minutes=50), "mode": "online",
+                 "slotId": f"sys-{ref.id}", "start": start, "end": start + timedelta(minutes=50), "fee": 3000,
                  "status": "Ready", "note": "", "roomName": None, "userJoinedAt": None, "therapistJoinedAt": None,
                  **over})
         return ref.id
@@ -205,7 +220,7 @@ class Live:
         for uid in self.users:
             for col, field in (("appointments", "therapistId"), ("appointments", "userId"),
                                ("notebooks", "therapistId"), ("shares", "therapistId"), ("shares", "userId"),
-                               ("notifications", "recipientId"), ("auditLog", "targetId"), ("auditLog", "actorId")):
+                               ("notifications", "recipientId"), ("payments", "therapistId"), ("auditLog", "targetId"), ("auditLog", "actorId")):
                 for s in d.collection(col).where(field, "==", uid).stream():
                     if col == "appointments" and s.to_dict().get("roomName") and video.configured():
                         try:
@@ -213,6 +228,8 @@ class Live:
                         except Exception:
                             pass
                     d.recursive_delete(s.reference)
+            for s in d.collection("identities").where("therapistIds", "array_contains", uid).stream():
+                s.reference.delete()
         for p in self.paths:
             d.recursive_delete(d.document(p))
         for uid in self.users:

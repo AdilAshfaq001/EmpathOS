@@ -50,12 +50,39 @@ abstract final class J {
   static final editorTitle = t(24, w: FontWeight.w800, height: 1.25);
   static final small = t(13, c: muted, height: 1.4);
 
+  static OutlineInputBorder _field(Color c, double width) =>
+      OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c, width: width));
+
   /// The journal's theme: Nunito everywhere, and the mockups' controls.
   static ThemeData theme(ThemeData base) => base.copyWith(
     scaffoldBackgroundColor: paper,
-    textTheme: base.textTheme.apply(fontFamily: font, bodyColor: ink, displayColor: ink),
+    textTheme: base.textTheme
+        .copyWith(
+          bodyLarge: base.textTheme.bodyLarge?.copyWith(letterSpacing: .5),
+          bodyMedium: base.textTheme.bodyMedium?.copyWith(letterSpacing: .25),
+          labelLarge: base.textTheme.labelLarge?.copyWith(letterSpacing: .1),
+        )
+        .apply(fontFamily: font, bodyColor: ink, displayColor: ink),
     primaryTextTheme: base.primaryTextTheme.apply(fontFamily: font),
     colorScheme: base.colorScheme.copyWith(primary: blue, surface: paper, onSurface: ink),
+    // The journal's own buttons and fields: the booking screens' look different.
+    textButtonTheme: const TextButtonThemeData(),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(52),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        textStyle: t(16, w: FontWeight.w700),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: card,
+      border: _field(const Color(0xFFE2DDD5), 1),
+      enabledBorder: _field(const Color(0xFFE2DDD5), 1),
+      focusedBorder: _field(blue, 1.6),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    ),
+    dividerTheme: const DividerThemeData(),
     textSelectionTheme: const TextSelectionThemeData(
       cursorColor: blue,
       selectionColor: Color(0x553B6E8F),

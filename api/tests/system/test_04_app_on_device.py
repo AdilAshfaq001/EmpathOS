@@ -4,8 +4,8 @@ Firebase project and LiveKit Cloud.
 
 The app (user-app/integration_test/booking_call_test.dart) signs up a new
 client through its screens, finds the therapist, books their open time, waits
-for the therapist to accept, passes the pre-call check, waits in the waiting
-room and sees the therapist's video, rates the session once the therapist ends
+for the therapist to accept, pays (demo), passes the pre-call check, waits in the waiting
+room and sees the therapist's video, reviews the session once the therapist ends
 it, and finds both updates in its notifications list. This test plays the
 therapist through the API and joins the call as a
 LiveKit participant with a synthetic camera and microphone.
@@ -281,11 +281,13 @@ def test_app_books_and_holds_a_video_session(live, device, backend):
         slot = db().document(f"therapists/{t.uid}/availability/{sid}").get().to_dict()
         assert slot["booked"] is True and "bookedBy" not in slot and uid not in str(slot), slot
 
-        # ---- the therapist accepts; the open appointment updates live and Join opens
+        # ---- the therapist accepts; the open session updates live, the app pays and Join opens
         # (the app checks its notifications list at the end)
         r = live.api.post(f"/appointments/{aid}/accept", headers=t.h)
         assert r.status_code == 200, r.text
-        run.wait("confirmed", 4 * 60)
+        run.wait("booked", 4 * 60)
+        paid = live.appt(aid)
+        assert paid["status"] in ("Confirmed", "Ready") and paid["paidAt"], paid
         run.wait("joining", 2 * 60)
 
         # ---- the client waits; the therapist joins and both see each other
@@ -315,6 +317,9 @@ def test_app_books_and_holds_a_video_session(live, device, backend):
         assert run.proc.wait(5 * 60) == 0, run.tail()
         done = live.appt(aid)
         assert done["status"] == "Completed" and done["rating"] == 5, done
+        assert done["money"]["payout"] == done["fee"], done["money"]
+        reviews = [r.to_dict() for r in db().collection(f"therapists/{t.uid}/reviews").stream()]
+        assert [(r["stars"], r["text"]) for r in reviews] == [(5, "Listened with care.")], reviews
         assert done.get("userJoinedAt") and done.get("therapistJoinedAt"), done
         kinds = {n["type"] for n in live.notes_for(uid)}
         assert {"booking_accepted", "session_ended"} <= kinds, kinds

@@ -138,7 +138,7 @@ def test_journal_on_device(live, device, backend):
     start = datetime.now(timezone.utc) + timedelta(days=2)
     ref = db().collection("appointments").document()
     ref.set({"userId": uid, "userDisplayName": "Journal Tester", "therapistId": t.uid, "therapistName": name,
-             "slotId": f"sys-{ref.id}", "start": start, "end": start + timedelta(minutes=50), "mode": "online",
+             "slotId": f"sys-{ref.id}", "start": start, "end": start + timedelta(minutes=50), "fee": 3000,
              "status": "Confirmed", "confirmedAt": datetime.now(timezone.utc), "note": "", "roomName": None})
 
     def journal(jid):

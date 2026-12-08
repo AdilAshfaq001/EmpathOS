@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:empathos_app/app.dart';
 import 'package:empathos_app/data/api.dart';
@@ -22,6 +22,7 @@ import 'package:empathos_app/speech/speech_engine.dart';
 import 'package:empathos_app/speech/transcript.dart';
 import 'package:empathos_app/state/providers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -44,8 +45,10 @@ const ayesha = Therapist(
   languages: ['Urdu', 'English'],
   sessionFee: 3000,
   city: 'Lahore',
-  clinicAddress: '12 Main Boulevard, Gulberg',
-  modes: {'online', 'both'},
+  gender: 'female',
+  agreedToRules: true,
+  reliability: Reliability(sessions: 40, broken: 0.5, score: 98.8, band: 'green'),
+  reviews: ReviewSummary(stars: [0, 0, 1, 1, 4], average: 4.5),
 );
 
 const sara = Therapist(
@@ -56,6 +59,9 @@ const sara = Therapist(
   yearsExperience: 5,
   specialties: ['Anxiety', 'Trauma'],
   languages: ['English'],
+  gender: 'unspecified',
+  sessionFee: 2500,
+  agreedToRules: true,
 );
 
 const bilal = Therapist(
@@ -64,33 +70,41 @@ const bilal = Therapist(
   profession: 'clinical_psychologist',
   specialties: ['Sleep'],
   languages: ['Urdu'],
-  city: 'Karachi',
-  modes: {'in_person'},
+  gender: 'male',
+  city: 'Karachi', // no fee and hasn't agreed to the rules: listed, not bookable
 );
 
-Slot slot(String id, DateTime start, {String mode = 'online', int minutes = 50, bool booked = false}) => Slot(
-  id: id,
-  start: start,
-  end: start.add(Duration(minutes: minutes)),
-  mode: mode,
-  booked: booked,
-);
+Slot slot(String id, DateTime start, {int minutes = 50, bool booked = false}) =>
+    Slot(id: id, start: start, end: start.add(Duration(minutes: minutes)), booked: booked);
 
 Appointment appt(
   String id, {
   required DateTime start,
   String status = ApptStatus.confirmed,
-  String mode = 'online',
   String therapistId = 't1',
   String therapistName = 'Dr. Ayesha Khan',
   String userId = 'u1',
   int minutes = 50,
+  int fee = 3000,
   int? rating,
   String note = '',
+  DateTime? replyBy,
+  DateTime? payBy,
+  DateTime? bookedAt,
+  List<Slot> offer = const [],
+  String offerNote = '',
+  Change? change,
+  int? lockedPercent,
+  DateTime? lockedUntil,
+  DateTime? previousStart,
+  String movedBy = '',
+  Money? money,
   String rejectMessage = '',
+  String closedReason = '',
   String cancelledBy = '',
   String cancelReason = '',
   String noShowBy = '',
+  EarlyEnd? earlyEnd,
 }) => Appointment(
   id: id,
   userId: userId,
@@ -99,34 +113,64 @@ Appointment appt(
   slotId: 'slot-$id',
   start: start,
   end: start.add(Duration(minutes: minutes)),
-  mode: mode,
   status: status,
+  fee: fee,
   note: note,
+  replyBy: replyBy,
+  payBy: payBy,
+  bookedAt: bookedAt,
+  offer: offer,
+  offerNote: offerNote,
+  change: change,
+  lockedPercent: lockedPercent,
+  lockedUntil: lockedUntil,
+  previousStart: previousStart,
+  movedBy: movedBy,
+  money: money,
   rating: rating,
   rejectMessage: rejectMessage,
+  closedReason: closedReason,
   cancelledBy: cancelledBy,
   cancelReason: cancelReason,
   noShowBy: noShowBy,
+  earlyEnd: earlyEnd,
 );
 
-Appointment copy(Appointment a, {String? status, int? rating, String? cancelledBy, String? cancelReason}) =>
-    Appointment(
-      id: a.id,
-      userId: a.userId,
-      therapistId: a.therapistId,
-      therapistName: a.therapistName,
-      slotId: a.slotId,
-      start: a.start,
-      end: a.end,
-      mode: a.mode,
-      status: status ?? a.status,
-      note: a.note,
-      rating: rating ?? a.rating,
-      rejectMessage: a.rejectMessage,
-      cancelledBy: cancelledBy ?? a.cancelledBy,
-      cancelReason: cancelReason ?? a.cancelReason,
-      noShowBy: a.noShowBy,
-    );
+/// The same booking in another state. Offers, an open reschedule and the money
+/// are only carried over when given.
+Appointment copy(
+  Appointment a, {
+  String? status,
+  DateTime? start,
+  int? rating,
+  DateTime? payBy,
+  Change? change,
+  Money? money,
+  String? closedReason,
+  String? cancelledBy,
+  EarlyEnd? earlyEnd,
+}) => appt(
+  a.id,
+  start: start ?? a.start,
+  status: status ?? a.status,
+  therapistId: a.therapistId,
+  therapistName: a.therapistName,
+  userId: a.userId,
+  minutes: a.minutes,
+  fee: a.fee,
+  note: a.note,
+  rating: rating ?? a.rating,
+  replyBy: a.replyBy,
+  payBy: payBy ?? a.payBy,
+  change: change,
+  money: money,
+  rejectMessage: a.rejectMessage,
+  closedReason: closedReason ?? a.closedReason,
+  cancelledBy: cancelledBy ?? a.cancelledBy,
+  cancelReason: a.cancelReason,
+  noShowBy: a.noShowBy,
+  earlyEnd: earlyEnd ?? a.earlyEnd,
+);
 
 AppNotification note(String id, String type, Map<String, dynamic> payload, {bool read = false, DateTime? at}) =>
     AppNotification(
@@ -212,10 +256,15 @@ class FakeTherapists implements TherapistsRepository {
   Stream<Therapist?> watchOne(String tid) => _therapists.stream.map((all) => all.where((t) => t.id == tid).firstOrNull);
 
   @override
-  Stream<List<Slot>> watchFreeSlots(String tid) => _of(tid).stream.map((all) => all.where((s) => !s.booked).toList());
+  Stream<List<Slot>> watchSlots(String tid) => _of(tid).stream;
 
   @override
-  Stream<Slot?> watchNextFree(String tid) => watchFreeSlots(tid).map((free) => free.firstOrNull);
+  Stream<Slot?> watchNextFree(String tid) => watchSlots(tid).map((all) => all.where((s) => !s.booked).firstOrNull);
+
+  List<Review> reviews = const [];
+
+  @override
+  Stream<List<Review>> watchReviews(String tid) => Stream.value(reviews);
 }
 
 class FakeAppointments implements AppointmentsRepository {
@@ -253,16 +302,16 @@ class FakeAppointments implements AppointmentsRepository {
   Stream<int> watchJoinWindowMin() => Stream.value(10);
 
   @override
-  Future<String> book({required String therapistId, required String slotId, String? mode, String note = ''}) async {
+  Future<String> book({required String therapistId, required String slotId, String note = ''}) async {
     calls.add('book $slotId');
     _maybeFail();
-    booked = {'therapistId': therapistId, 'slotId': slotId, 'mode': mode, 'note': note};
+    booked = {'therapistId': therapistId, 'slotId': slotId, 'note': note};
     put(
       appt(
         'a-new',
         start: slotStarts[slotId] ?? testNow.add(const Duration(days: 1)),
         status: ApptStatus.pending,
-        mode: mode ?? 'online',
+        replyBy: testNow.add(const Duration(hours: 24)),
         therapistId: therapistId,
         note: note,
       ),
@@ -270,19 +319,108 @@ class FakeAppointments implements AppointmentsRepository {
     return 'a-new';
   }
 
+  Slot? _choice(Appointment a, String slotId) =>
+      [...a.offer, ...?a.change?.slots].where((s) => s.id == slotId).firstOrNull;
+
   @override
-  Future<void> reschedule(String aid, {required String slotId, String? mode}) async {
-    calls.add('reschedule $aid $slotId $mode');
+  Future<void> pick(String aid, String slotId) async {
+    calls.add('pick $aid $slotId');
     _maybeFail();
+    final a = this[aid]!, s = _choice(a, slotId)!;
+    put(
+      a.status == ApptStatus.offered
+          ? copy(a, status: ApptStatus.accepted, start: s.start, payBy: testNow.add(const Duration(hours: 12)))
+          : copy(a, start: s.start),
+    );
   }
 
   @override
-  Future<void> cancel(String aid, {String reason = ''}) async {
-    calls.add('cancel $aid "$reason"');
+  Future<void> declineOffer(String aid) async {
+    calls.add('decline $aid');
     _maybeFail();
-    final a = this[aid];
-    if (a != null) put(copy(a, status: ApptStatus.cancelled, cancelledBy: 'user', cancelReason: reason));
+    final a = this[aid]!;
+    if (a.status == ApptStatus.offered) {
+      put(copy(a, status: ApptStatus.cancelled, closedReason: 'none_fit', cancelledBy: 'user'));
+    } else if (a.change!.byClient) {
+      put(copy(a));
+    } else {
+      put(copy(
+        a,
+        status: ApptStatus.cancelled,
+        closedReason: 'move_declined',
+        cancelledBy: 'therapist',
+        money: Money(paid: a.fee, refund: a.fee),
+      ));
+    }
   }
+
+  @override
+  Future<void> pay(String aid, int amount) async {
+    calls.add('pay $aid $amount');
+    _maybeFail();
+    put(copy(this[aid]!, status: ApptStatus.confirmed));
+  }
+
+  @override
+  Future<void> reschedule(String aid, String slotId, {required int percent}) async {
+    calls.add('reschedule $aid $slotId $percent%');
+    _maybeFail();
+    put(
+      copy(
+        this[aid]!,
+        change: Change(
+          byClient: true,
+          offered: false,
+          slots: [slot(slotId, slotStarts[slotId] ?? testNow.add(const Duration(days: 3)))],
+          replyBy: testNow.add(const Duration(hours: 12)),
+          percent: percent,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<void> withdraw(String aid) async {
+    calls.add('withdraw $aid');
+    _maybeFail();
+    final a = this[aid]!;
+    put(
+      a.change == null
+          ? copy(a, status: ApptStatus.cancelled, closedReason: 'withdrawn', cancelledBy: 'user')
+          : copy(a),
+    );
+  }
+
+  /// What the backend says cancelling or rescheduling would do. The last one repeats.
+  List<ChangeOptions> nextOptions = const [ChangeOptions(canCancel: true, canReschedule: true, refund: 3000, percent: 100, why: 'over_24h')];
+
+  @override
+  Future<ChangeOptions> options(String aid) async {
+    _maybeFail();
+    final o = nextOptions.first;
+    if (nextOptions.length > 1) nextOptions = nextOptions.sublist(1);
+    return o;
+  }
+
+  @override
+  Future<void> cancel(String aid, {required int refund}) async {
+    calls.add('cancel $aid $refund');
+    _maybeFail();
+    final a = this[aid]!;
+    put(copy(
+      a,
+      status: ApptStatus.cancelled,
+      closedReason: 'cancelled',
+      cancelledBy: 'user',
+      money: Money(paid: a.fee, refund: refund, refundBy: DateTime(2026, 12, 10)),
+    ));
+  }
+
+  List<FreeAround> free = const [];
+
+  @override
+  Future<List<FreeAround>> freeAround(DateTime at, {String exclude = ''}) async =>
+      free.where((t) => t.therapistId != exclude).toList();
 
   @override
   Future<JoinInfo> join(String aid) async {
@@ -302,11 +440,23 @@ class FakeAppointments implements AppointmentsRepository {
   Future<void> syncPresence(String aid) async => calls.add('presence $aid');
 
   @override
-  Future<void> rate(String aid, int stars) async {
-    calls.add('rate $aid $stars');
+  Future<void> rate(String aid, int stars, {String text = ''}) async {
+    calls.add('rate $aid $stars${text.isEmpty ? '' : ' "$text"'}');
     _maybeFail();
     final a = this[aid];
     if (a != null) put(copy(a, rating: stars));
+  }
+
+  @override
+  Future<void> answerEarlyEnd(String aid, {required bool agreed}) async {
+    calls.add('early-end $aid $agreed');
+    _maybeFail();
+    final a = this[aid]!, e = a.earlyEnd!;
+    put(copy(
+      a,
+      earlyEnd: EarlyEnd(state: agreed ? 'agreed' : 'not_agreed', minutes: e.minutes, refund: e.refund),
+      money: Money(paid: a.fee, refund: agreed ? 0 : e.refund, refundBy: testNow.add(const Duration(days: 7))),
+    ));
   }
 }
 
@@ -316,10 +466,21 @@ class FakeConsents implements ConsentsRepository {
     bool journalNotice = true,
     bool promptsNotice = false,
     bool usedVoice = false,
+    bool bookingRules = true,
   }) : accepted = {...acceptedFor},
+       bookingRules = Live(bookingRules),
        journalNotice = Live(journalNotice),
        promptsNotice = Live(promptsNotice),
        usedVoice = Live(usedVoice);
+
+  /// Whether "I understand" was ticked on how booking works.
+  final Live<bool> bookingRules;
+
+  @override
+  Stream<bool> watchBookingRules(String uid) => bookingRules.stream;
+
+  @override
+  Future<void> acceptBookingRules(String uid) async => bookingRules.value = true;
 
   /// Whether the journal privacy notice was read.
   final Live<bool> journalNotice;
@@ -888,6 +1049,7 @@ class TestApp {
     bool journalNotice = true,
     bool promptsNotice = false,
     bool usedVoice = false,
+    bool bookingRules = true,
     String? journalPin,
     this.speechAvailable = true,
     List<JournalEntry> journal = const [],
@@ -895,6 +1057,7 @@ class TestApp {
     bool camera = true,
     bool microphone = true,
     this.onCallStart,
+    this.size = const Size(800, 1280),
   }) : auth = FakeAuth(user),
        therapistsRepo = FakeTherapists(therapists, slots),
        appointmentsRepo = FakeAppointments(appointments),
@@ -903,11 +1066,15 @@ class TestApp {
          journalNotice: journalNotice,
          promptsNotice: promptsNotice,
          usedVoice: usedVoice,
+         bookingRules: bookingRules,
        ),
        journalRepo = FakeJournal(journal, shares),
        journalLock = FakeJournalLock(journalPin),
        notificationsRepo = FakeNotifications(notifications),
        media = FakeMediaGateway(camera: camera, microphone: microphone);
+
+  /// Tablet-sized unless a test asks for a phone.
+  final Size size;
 
   final FakeAuth auth;
   final FakeTherapists therapistsRepo;
@@ -948,9 +1115,9 @@ class TestApp {
     nowProvider.overrideWith((ref) => Stream.value(testNow)),
   ];
 
-  /// Starts the app on a tablet-sized screen and opens [location].
+  /// Starts the app and opens [location].
   Future<void> open(WidgetTester tester, String location, {Object? extra, bool settle = true}) async {
-    tester.view.physicalSize = const Size(800, 1280);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(ProviderScope(overrides: overrides, child: const EmpathosApp()));
@@ -973,6 +1140,24 @@ class TestApp {
 
 extension _Also<T> on T {
   void also(void Function(T) f) => f(this);
+}
+
+/// Tests draw every letter as a square, about twice as wide as real text. For
+/// checks that a screen fits a phone, load the fonts the app really uses.
+Future<void> loadRealFonts() async {
+  final dir = '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
+  Future<ByteData> file(String name) async => ByteData.sublistView(await File('$dir/$name').readAsBytes());
+  final roboto = FontLoader('Roboto');
+  for (final w in ['Regular', 'Medium', 'Bold', 'Black']) {
+    roboto.addFont(file('Roboto-$w.ttf'));
+  }
+  await roboto.load();
+  final nunito = FontLoader('Nunito');
+  for (final w in ['Regular', 'SemiBold', 'Bold', 'ExtraBold']) {
+    nunito.addFont(File('assets/fonts/Nunito-$w.ttf').readAsBytes().then(ByteData.sublistView));
+  }
+  await nunito.load();
+  await (FontLoader('MaterialIcons')..addFont(file('MaterialIcons-Regular.otf'))).load();
 }
 
 /// Waiting-room rings respect "remove animations"; tests turn it on so

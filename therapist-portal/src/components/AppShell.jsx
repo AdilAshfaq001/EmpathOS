@@ -1,16 +1,17 @@
 import { Suspense } from 'react'
-import { NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import Icon, { Logo } from './Icon'
-import { Avatar, Loading } from './ui'
+import { Alert, Avatar, Loading } from './ui'
 import { useSession } from '../auth/session'
-import { PROFESSION } from '../lib/format'
-import { S, useNow, useTherapistAppointments } from '../lib/appointments'
+import { PROFESSION, fmtDate } from '../lib/format'
+import { agreedToRules, suspension, toAnswer, useNow, useTherapistAppointments } from '../lib/appointments'
 
 const THERAPIST_NAV = [
   ['/dashboard', 'grid', 'Dashboard'],
   ['/appointments', 'cal', 'Appointments'],
   ['/clients', 'users', 'Clients'],
   ['/notebooks', 'book', 'Notebooks'],
+  ['/reliability', 'shield', 'Reliability'],
   ['/profile', 'user', 'Profile and availability'],
   ['/settings', 'lock', 'Account and security'],
 ]
@@ -21,13 +22,43 @@ const ADMIN_NAV = [
   ['/admin/settings', 'lock', 'Account and security'],
 ]
 
+/** Why clients can't send new requests right now, on the pages about bookings. */
+function BookingNotice({ t, now }) {
+  const { pathname } = useLocation()
+  const paused = suspension(t, now)
+  let text = null
+  if (!['/dashboard', '/appointments', '/profile'].includes(pathname)) return null
+  if (paused)
+    text = (
+      <>
+        <strong>{paused.permanent ? "You can't take new bookings any more." : `You can't take new bookings until ${fmtDate(paused.until)}.`}</strong>{' '}
+        Sessions already booked still go ahead. <Link to="/reliability">See why</Link>
+      </>
+    )
+  else if (t.published && !agreedToRules(t))
+    text = (
+      <>
+        <strong>You aren't getting new requests yet.</strong> Booking has new rules.{' '}
+        <Link to="/reliability?tab=rules">Read and agree to them</Link> to take bookings again.
+      </>
+    )
+  else if (t.published && !t.profile?.sessionFee)
+    text = (
+      <>
+        <strong>You aren't getting new requests yet.</strong> Clients now pay in the app, so{' '}
+        <Link to="/profile">add your session fee</Link> first.
+      </>
+    )
+  return text && <div className="wbn"><Alert tone={paused ? 'error' : 'warn'} icon="alert">{text}</Alert></div>
+}
+
 export default function AppShell({ admin }) {
   const s = useSession()
   const verified = s.therapist?.verificationStatus === 'Verified'
   // One live subscription shared by the dashboard and appointments pages.
   const appts = useTherapistAppointments(s.user?.uid, !admin && verified)
   const now = useNow(60000)
-  const requests = (appts.rows || []).filter((a) => a.status === S.PENDING && a.start > now).length
+  const requests = toAnswer(appts.rows, now)
   const items = admin ? ADMIN_NAV : THERAPIST_NAV
   const name = admin ? s.user?.displayName || 'Admin' : s.therapist?.profile?.fullName || ''
   const sub = admin ? 'Verification team' : PROFESSION[s.therapist?.profession]?.label || ''
@@ -53,7 +84,7 @@ export default function AppShell({ admin }) {
               <NavLink key={to} to={to} end={to === '/admin'} className={({ isActive }) => `navl${isActive ? ' on' : ''}`}>
                 <Icon name={icon} size={19} />
                 <span>{label}</span>
-                {to === '/appointments' && requests > 0 && <b className="nb" aria-label={`${requests} booking requests`}>{requests}</b>}
+                {to === '/appointments' && requests > 0 && <b className="nb" aria-label={`${requests} to answer`}>{requests}</b>}
               </NavLink>
             )
           })}
@@ -76,6 +107,7 @@ export default function AppShell({ admin }) {
         </div>
       </aside>
       <main className="wm">
+        {!admin && verified && <BookingNotice t={s.therapist} now={now} />}
         <Suspense fallback={<Loading />}>
           <Outlet context={{ appts }} />
         </Suspense>
@@ -84,12 +116,13 @@ export default function AppShell({ admin }) {
   )
 }
 
-export function PageHeader({ title, crumb, right }) {
+export function PageHeader({ title, crumb, sub, right }) {
   return (
     <header className="wt">
       <div>
         {crumb && <small>{crumb}</small>}
         <h2>{title}</h2>
+        {sub && <p>{sub}</p>}
       </div>
       <div className="wtr">{right}</div>
     </header>

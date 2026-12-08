@@ -8,13 +8,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from .. import crypto
 from .. import notebooks as nb
 from ..appointments import now as nb_now
-from ..firebase import ArrayUnion, Increment, SERVER_TIMESTAMP, db, transactional
+from ..firebase import ArrayUnion, Increment, SERVER_TIMESTAMP, db, together, transactional
 from ..security import Principal, verified_therapist
 
 router = APIRouter(prefix="/notebooks", tags=["notebooks"])
@@ -39,8 +39,8 @@ def _clean_tags(tags: list[str]) -> list[str]:
     return out
 
 
-def _own(nid: str, p: Principal) -> dict:
-    snap = nb.nb_ref(nid).get()
+def _own(nid: str, p: Principal, snap=None) -> dict:
+    snap = snap or nb.nb_ref(nid).get()
     if not snap.exists or snap.get("therapistId") != p.uid:
         raise HTTPException(404, "Notebook not found.")
     return snap.to_dict()
@@ -53,14 +53,17 @@ def _page(nid: str, pid: str) -> dict:
     return {"id": snap.id, **snap.to_dict()}
 
 
+META = ("type", "title", "template", "tags", "status", "appointmentId", "sessionNumber", "sessionStart", "createdAt",
+        "updatedAt", "finalizedAt", "edited", "rev", "addendaCount")
+
+
 def _page_meta(d: dict) -> dict:
-    return {k: d.get(k) for k in ("id", "type", "title", "template", "tags", "status", "appointmentId", "sessionNumber",
-                                  "sessionStart", "createdAt", "updatedAt", "finalizedAt", "edited", "rev",
-                                  "addendaCount")}
+    return {k: d.get(k) for k in ("id", *META)}
 
 
 def _pages(nid: str) -> list[dict]:
-    rows = [{"id": s.id, **s.to_dict()} for s in nb.nb_ref(nid).collection("pages").stream()]
+    # the list of pages, without the notes on them
+    rows = [{"id": s.id, **s.to_dict()} for s in nb.nb_ref(nid).collection("pages").select(META).stream()]
 
     def key(d):  # session pages newest first, then free pages by title
         if d.get("type") == "session":
@@ -71,9 +74,18 @@ def _pages(nid: str) -> list[dict]:
     return rows
 
 
-def _followups(nid: str, tid: str) -> list[dict]:
+def _open_notebook(nid: str, p: Principal, *more) -> tuple:
+    """The notebook, its pages and follow-ups (and `more` reads), all at once. Nothing is
+    decrypted or returned unless the notebook is this therapist's."""
+    snap, pages, rows, *rest = together(lambda read: read(), (
+        lambda: nb.nb_ref(nid).get(), lambda: _pages(nid),
+        lambda: list(nb.nb_ref(nid).collection("followUps").stream()), *more))
+    return _own(nid, p, snap), pages, _followups(nid, p.uid, rows), *rest
+
+
+def _followups(nid: str, tid: str, rows: list) -> list[dict]:
     out = []
-    for s in nb.nb_ref(nid).collection("followUps").stream():
+    for s in rows:
         d = s.to_dict()
         out.append({"id": s.id, "text": nb.open_(tid, d.get("textEnc"), nb.ctx_followup(nid, s.id)),
                     "done": bool(d.get("done")), "sourcePageId": d.get("sourcePageId"),
@@ -94,17 +106,19 @@ def _touch(nid: str, tags: list[str] | None = None):
 def list_notebooks(p: Principal = Depends(verified_therapist)):
     """My notebooks (M19): one per client, with page and follow-up counts."""
     out = []
-    for s in db().collection("notebooks").where("therapistId", "==", p.uid).stream():
+    books = list(db().collection("notebooks").where("therapistId", "==", p.uid).stream())
+    got = together(lambda q: [x.to_dict() for x in q.stream()], [
+        *(s.reference.collection("pages").select(["type", "edited"]) for s in books),
+        *(s.reference.collection("followUps").where("done", "==", False).select(["done"]) for s in books)])
+    for s, pages, fus in zip(books, got, got[len(books):]):
         d = s.to_dict()
-        pages = [x.to_dict() for x in s.reference.collection("pages").stream()]
-        open_fu = sum(1 for x in s.reference.collection("followUps").where("done", "==", False).stream())
         out.append({
             "id": s.id,
             "clientDisplayName": d.get("clientDisplayName"),
             "pageCount": len(pages),
             "sessionPages": sum(1 for x in pages if x.get("type") == "session"),
             "editedPages": sum(1 for x in pages if x.get("edited")),
-            "openFollowUps": open_fu,
+            "openFollowUps": len(fus),
             "tags": sorted(set(d.get("tags") or [])),
             "createdAt": d.get("createdAt"),
             "lastEditedAt": d.get("lastEditedAt"),
@@ -119,12 +133,13 @@ def search_text(p: Principal = Depends(verified_therapist)):
     """Decrypted plain text of every page, for search in the browser
     (section 3.16: no server-side text index is kept)."""
     out = []
-    for s in db().collection("notebooks").where("therapistId", "==", p.uid).stream():
+    books = list(db().collection("notebooks").where("therapistId", "==", p.uid).stream())
+    for s, pages in zip(books, together(lambda s: list(s.reference.collection("pages").stream()), books)):
         d = s.to_dict()
         summary = nb.open_(p.uid, d.get("pinnedSummaryEnc"), nb.ctx_pinned(s.id))
         if summary:
             out.append({"notebookId": s.id, "pageId": None, "title": "Pinned summary", "text": summary, "tags": []})
-        for pg in s.reference.collection("pages").stream():
+        for pg in pages:
             pd = pg.to_dict()
             html = nb.open_(p.uid, pd.get("contentEnc"), nb.ctx_page(s.id, pg.id))
             out.append({"notebookId": s.id, "pageId": pg.id, "title": pd.get("title"), "tags": pd.get("tags") or [],
@@ -133,10 +148,9 @@ def search_text(p: Principal = Depends(verified_therapist)):
 
 
 @router.get("/{nid}")
-def get_notebook(nid: str, p: Principal = Depends(verified_therapist)):
-    d = _own(nid, p)
-    nb.nb_ref(nid).update({"lastOpenedAt": SERVER_TIMESTAMP})
-    pages = _pages(nid)
+def get_notebook(nid: str, later: BackgroundTasks, p: Principal = Depends(verified_therapist)):
+    d, pages, followups = _open_notebook(nid, p)
+    later.add_task(nb.nb_ref(nid).update, {"lastOpenedAt": SERVER_TIMESTAMP})  # the page doesn't wait for this
     return {
         "id": nid,
         "clientId": d.get("clientId"),
@@ -146,23 +160,25 @@ def get_notebook(nid: str, p: Principal = Depends(verified_therapist)):
         "tags": sorted(set(d.get("tags") or [])),
         "createdAt": d.get("createdAt"),
         "pages": [_page_meta(x) for x in pages],
-        "followUps": _followups(nid, p.uid),
+        "followUps": followups,
     }
 
 
 # ----------------------------------------------------------------------------- pages
 @router.get("/{nid}/pages/{pid}")
 def get_page(nid: str, pid: str, p: Principal = Depends(verified_therapist)):
-    _own(nid, p)
-    d = _page(nid, pid)
+    _, rows, followups, snap, added = _open_notebook(
+        nid, p, lambda: nb.page_ref(nid, pid).get(), lambda: list(nb.page_ref(nid, pid).collection("addenda").stream()))
+    if not snap.exists:
+        raise HTTPException(404, "Page not found.")
+    d, pages = {"id": pid, **snap.to_dict()}, {x["id"]: x for x in rows}
     addenda = []
-    for s in nb.page_ref(nid, pid).collection("addenda").stream():
+    for s in added:
         a = s.to_dict()
         addenda.append({"id": s.id, "text": nb.open_(p.uid, a.get("textEnc"), nb.ctx_addendum(nid, pid, s.id)),
                         "createdAt": a.get("createdAt")})
     addenda.sort(key=lambda x: x["createdAt"] or EPOCH)
-    pages = {x["id"]: x for x in _pages(nid)}
-    fus = nb.followups_for_page(pages, _followups(nid, p.uid), pid)
+    fus = nb.followups_for_page(pages, followups, pid)
     return {
         **_page_meta(d),
         "content": nb.open_(p.uid, d.get("contentEnc"), nb.ctx_page(nid, pid)),

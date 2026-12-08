@@ -11,7 +11,7 @@ from fastapi.responses import Response
 from google.cloud.firestore_v1 import DELETE_FIELD
 from pydantic import BaseModel, Field
 
-from .. import audit, crypto, filestore
+from .. import audit, booking, crypto, filestore, reliability
 from ..config import get_settings
 from ..firebase import SERVER_TIMESTAMP, db, fb_auth
 from ..keys import get_data_key
@@ -25,7 +25,6 @@ from ..security import (
     Principal,
     admin,
 )
-from ..appointments import free_slot
 from .therapists import BADGES, REQUIRED_FILES
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -234,6 +233,8 @@ def decide(tid: str, body: DecisionIn, p: Principal = Depends(admin)):
         },
     )
     batch.commit()
+    if body.decision == VERIFIED:
+        reliability.inherit(tid)  # a running suspension follows the CNIC to a new account
     audit.log(
         p,
         f"Decision: {body.decision}",
@@ -279,7 +280,9 @@ class ReasonIn(BaseModel):
 
 @router.post("/therapists/{tid}/suspend")
 def suspend(tid: str, body: ReasonIn, p: Principal = Depends(admin)):
-    """Hide profile, revoke sessions, cancel future appointments, end guidance."""
+    """Hide profile, revoke sessions, cancel open appointments (paid ones are refunded
+    in full), end guidance. Not the same as a reliability suspension, which only
+    stops new bookings (reliability.py)."""
     t = _therapist(tid)
     if t.get("verificationStatus") == SUSPENDED:
         raise HTTPException(409, "Already suspended.")
@@ -290,20 +293,7 @@ def suspend(tid: str, body: ReasonIn, p: Principal = Depends(admin)):
     )
     fb_auth().revoke_refresh_tokens(tid)
 
-    cancelled = 0
-    for a in db().collection("appointments").where("therapistId", "==", tid).stream():
-        d = a.to_dict()
-        start = d.get("start")
-        if d.get("status") in ("Pending", "Confirmed", "Ready") and start and start > now:
-            a.reference.update({"status": "Cancelled", "cancelledBy": "system",
-                                "cancelReason": "The therapist is no longer available on EmpathOS.",
-                                "updatedAt": SERVER_TIMESTAMP})
-            free_slot(d, a.id)
-            db().collection("notifications").add(
-                {"recipientId": d["userId"], "type": "appointment_cancelled", "payload": {"appointmentId": a.id},
-                 "createdAt": SERVER_TIMESTAMP, "readAt": None}
-            )
-            cancelled += 1
+    cancelled = booking.close_for_admin(tid, now)
 
     for g in db().collection("guidance").where("therapistId", "==", tid).stream():
         g.reference.update({"status": "ended", "endedReason": "therapist_suspended", "updatedAt": SERVER_TIMESTAMP})

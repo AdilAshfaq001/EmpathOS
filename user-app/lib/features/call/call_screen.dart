@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../../ui/format.dart';
+import '../../ui/icons.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import 'call_session.dart';
@@ -231,7 +232,7 @@ class _TopBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
       child: Row(
         children: [
-          const Pill('Not recorded', tone: Tone.ok, icon: Icons.lock_outline),
+          const Pill('Not recorded', tone: Tone.ok, icon: Ic.lock),
           const SizedBox(width: 10),
           if (call.phase == CallPhase.inCall && started != null)
             Text(

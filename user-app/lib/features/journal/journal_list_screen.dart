@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../data/models.dart';
 import '../../state/providers.dart';
+import '../../ui/main_nav.dart';
 import '../../ui/format.dart';
 import '../../ui/widgets.dart';
 import 'journal_actions.dart';
@@ -140,7 +141,7 @@ class _HomeState extends ConsumerState<_Home> {
                     ],
                     onDone: () => setState(() => _picked = null),
                   )
-                : null,
+                : const MainNav(MainTab.journal),
             floatingActionButton: _selecting
                 ? null
                 : Semantics(

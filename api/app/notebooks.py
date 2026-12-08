@@ -113,7 +113,7 @@ def ensure_notebook(tid: str, uid: str, client_name: str) -> str:
 
 
 def ensure_session_page(aid: str, a: dict) -> tuple[str, int]:
-    """Called when an appointment is confirmed (section 7.2). Creates the
+    """Called when a session is booked, which is when it is paid (section 7.2). Creates the
     client's notebook on the first one, and this appointment's session page
     (page id == appointment id, so it's idempotent). Returns (nid, number)."""
     tid = a["therapistId"]
@@ -146,8 +146,8 @@ def _has_followups(nid: str, pid: str) -> bool:
 
 
 def drop_unused_session_page(aid: str, a: dict) -> bool:
-    """A confirmed appointment was cancelled or moved: remove its page if the
-    therapist never wrote on it."""
+    """A booked session was cancelled: remove its page if the therapist never
+    wrote on it."""
     nid = notebook_id(a["therapistId"], a["userId"])
     pref = page_ref(nid, aid)
     snap = pref.get()
@@ -156,6 +156,15 @@ def drop_unused_session_page(aid: str, a: dict) -> bool:
     pref.delete()
     renumber_sessions(nid)
     return True
+
+
+def move_session_page(aid: str, a: dict, start) -> None:
+    """The session moved to another time: its page moves with it."""
+    nid = notebook_id(a["therapistId"], a["userId"])
+    pref = page_ref(nid, aid)
+    if pref.get().exists:
+        pref.update({"sessionStart": start})
+        renumber_sessions(nid)
 
 
 def renumber_sessions(nid: str) -> dict:

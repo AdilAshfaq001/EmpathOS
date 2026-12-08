@@ -5,21 +5,22 @@ import { PageHeader } from '../../components/AppShell'
 import Icon from '../../components/Icon'
 import { Alert, Button, Chip, Loading, Panel } from '../../components/ui'
 import {
-  MODE_LABEL,
   S,
   SCHEDULED,
   UPCOMING,
   dayKey,
   fmtSlot,
+  fmtSpan,
   fmtTime,
+  heldFor,
   lastMonths,
   monthKey,
-  needsClosing,
+  requestLists,
+  rupees,
   useNow,
   weekStart,
 } from '../../lib/appointments'
 import StatusChip from '../../components/StatusChip'
-import { useAppointmentAction } from '../../lib/useAppointmentAction'
 import { clientsApi, shareTitle } from '../../lib/clients'
 import { timeAgo } from '../../lib/format'
 
@@ -43,7 +44,7 @@ function Kpi({ n, label, sub }) {
   )
 }
 
-function Today({ rows, now, act }) {
+function Today({ rows, now }) {
   const navigate = useNavigate()
   if (!rows.length) return <p className="wp sm">No sessions today.</p>
   const next = rows.find((a) => UPCOMING.includes(a.status) && a.end > now)
@@ -57,16 +58,12 @@ function Today({ rows, now, act }) {
             <div className="f1">
               <strong>{a.userDisplayName}</strong>
               <small>
-                {a.sessionNumber === 1 ? 'First session' : a.sessionNumber ? `Session ${a.sessionNumber}` : ''} ·{' '}
-                {MODE_LABEL[a.mode]}
+                {a.sessionNumber === 1 ? 'First session' : a.sessionNumber ? `Session ${a.sessionNumber}` : 'Video session'}
+                {a.change ? (a.change.state === 'asked' ? ' · wants to reschedule' : ' · new times offered') : ''}
               </small>
             </div>
             {a.status === S.READY || a.status === S.IN_PROGRESS ? (
               <Button size="sm" icon="cam" onClick={() => navigate(`/session/${a.id}`)}>Join</Button>
-            ) : needsClosing(a, now) ? (
-              <Button size="sm" variant="sec" busy={act.isBusy(a, 'complete')} onClick={() => act.run(a, 'complete')}>
-                Mark completed
-              </Button>
             ) : (
               <StatusChip status={a.status} />
             )}
@@ -76,6 +73,8 @@ function Today({ rows, now, act }) {
     </div>
   )
 }
+
+const SOON = 3 * 3600e3 // replies due this soon are marked
 
 function Attention({ items }) {
   if (!items.length) return <p className="wp sm">You're all caught up.</p>
@@ -88,6 +87,7 @@ function Attention({ items }) {
             <strong>{it.title}</strong>
             <small>{it.sub}</small>
           </div>
+          {it.left < SOON && <Chip tone="wait">{fmtSpan(it.left)} left</Chip>}
           <Icon name="chev" size={16} className="mu" />
         </Link>
       ))}
@@ -216,7 +216,6 @@ export default function Dashboard() {
   const { appts } = useOutletContext()
   const s = useSession()
   const now = useNow()
-  const act = useAppointmentAction()
   const rows = appts.rows
   if (!rows) return <Loading label="Loading your dashboard…" />
 
@@ -233,7 +232,9 @@ export default function Dashboard() {
   const diff = thisWeek - prevWeek
   const weekSub = diff === 0 ? 'same as last week' : `${Math.abs(diff)} ${diff > 0 ? 'more' : 'fewer'} than last week`
 
-  const requests = rows.filter((a) => a.status === S.PENDING && a.start > now)
+  const lists = requestLists(rows, now)
+  const held = heldFor(rows)
+  const waiting = lists.new.length + lists.move.length
   const month = monthKey(now)
   const completedMonth = rows.filter((a) => a.status === S.COMPLETED && monthKey(a.start) === month).length
 
@@ -244,22 +245,22 @@ export default function Dashboard() {
   }))
 
   const attention = [
-    ...requests.map((a) => ({
-      key: a.id,
-      icon: 'cal',
-      title: `${a.userDisplayName} requested ${fmtSlot(a.start)}`,
-      sub: `${MODE_LABEL[a.mode]} · accept or reject`,
-      to: '/appointments?tab=requests',
-    })),
-    ...rows
-      .filter((a) => needsClosing(a, now))
-      .map((a) => ({
+    ...[
+      ...lists.new.map((a) => ({
         key: a.id,
-        icon: 'check',
-        title: `Mark the session with ${a.userDisplayName}`,
-        sub: `${fmtSlot(a.start)} · in person · completed or no-show`,
-        to: '/appointments?tab=upcoming',
+        by: a.replyBy,
+        title: `${a.userDisplayName} requested ${fmtSlot(a.start)}`,
+        to: '/appointments?tab=requests&list=new',
       })),
+      ...lists.move.map((a) => ({
+        key: `${a.id}-move`,
+        by: a.change.replyBy,
+        title: `${a.userDisplayName} wants to move ${fmtSlot(a.start)}`,
+        to: '/appointments?tab=requests&list=move',
+      })),
+    ]
+      .sort((x, y) => x.by - y.by)
+      .map(({ by, ...it }) => ({ ...it, icon: 'cal', sub: `Reply by ${fmtSlot(by)}`, left: by - now })),
     ...rows
       .filter((a) => a.status === S.IN_PROGRESS && a.roomClosedAt)
       .map((a) => ({
@@ -279,7 +280,6 @@ export default function Dashboard() {
       <PageHeader title={`${greeting(now)}${name ? `, ${name}` : ''}`} crumb={dateLine} />
       <div className="wc">
         {appts.error && <Alert tone="error">Couldn't load appointments: {appts.error}</Alert>}
-        {act.error && <Alert tone="error">{act.error}</Alert>}
         {!s.therapist?.published && (
           <Alert tone="info">
             Your profile is hidden, so clients can't book you yet. <Link to="/profile">Finish and publish your profile</Link>.
@@ -288,12 +288,13 @@ export default function Dashboard() {
         <div className="kps">
           <Kpi n={todays.length} label={`session${todays.length === 1 ? '' : 's'} today`} sub={nextToday ? `next at ${fmtTime(nextToday.start)}` : todays.length ? 'none left today' : ''} />
           <Kpi n={thisWeek} label="this week" sub={weekSub} />
-          <Kpi n={requests.length} label={`booking request${requests.length === 1 ? '' : 's'}`} sub={requests.length ? 'waiting for you' : 'all answered'} />
+          <Kpi n={waiting} label={`request${waiting === 1 ? '' : 's'} to answer`} sub={lists.pay.length ? `${lists.pay.length} waiting for payment` : waiting ? 'waiting for you' : 'all answered'} />
           <Kpi n={completedMonth} label="completed this month" sub={monthName(month, 'long')} />
         </div>
         <div className="g2w">
           <Panel title="Today" right={<Link to="/appointments?tab=upcoming" className="sm">All appointments</Link>}>
-            <Today rows={todays} now={now} act={act} />
+            <Today rows={todays} now={now} />
+            {held > 0 && <p className="wp sm">EmpathOS is holding {rupees(held)} for your booked sessions. It's paid to you after each one.</p>}
           </Panel>
           <Panel title="Needs your attention" right={attention.length ? <Chip tone="new">{attention.length}</Chip> : null}>
             <Attention items={attention} />
@@ -302,7 +303,7 @@ export default function Dashboard() {
         <div className="g2w">
           <Panel title="Sessions per month">
             <MonthlyChart data={months} />
-            <p className="wp sm">Scheduled counts accepted sessions, including no-shows. Cancelled and rejected requests are left out.</p>
+            <p className="wp sm">Scheduled counts booked sessions, including no-shows. Cancelled sessions and declined requests are left out.</p>
           </Panel>
           <Panel title="Shared with you this week" right={<Link to="/clients" className="sm">All clients</Link>}>
             <RecentShares />

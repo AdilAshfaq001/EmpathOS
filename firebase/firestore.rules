@@ -129,6 +129,15 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // Reviews: stars, words and a month, with no name, client id or appointment
+      // id. Public like the profile; written by the backend after a completed session.
+      match /reviews/{rid} {
+        allow read: if (therapistDoc(tid).verificationStatus == 'Verified'
+                        && therapistDoc(tid).get('published', false) == true)
+                    || (isTherapist() && request.auth.uid == tid);
+        allow write: if false;
+      }
+
       // Notebook templates (W10): the therapist's own; no client data inside.
       match /templates/{id} {
         allow read, delete: if isTherapist() && request.auth.uid == tid;
@@ -216,5 +225,7 @@ service cloud.firestore {
     match /mfa/{uid} { allow read, write: if false; }
     match /keys/{id} { allow read, write: if false; }
     match /evidence/{rest=**} { allow read, write: if false; }
+    match /payments/{id} { allow read, write: if false; }    // demo ledger; totals are on the appointment
+    match /identities/{id} { allow read, write: if false; }  // CNIC fingerprints and suspensions
   }
 }

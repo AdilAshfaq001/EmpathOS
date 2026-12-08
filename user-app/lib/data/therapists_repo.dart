@@ -11,12 +11,15 @@ abstract class TherapistsRepository {
   /// One profile; null once it is hidden (unpublished, suspended or expired).
   Stream<Therapist?> watchOne(String tid);
 
-  /// Free times from now on, earliest first. Updates live, so a time someone
-  /// else books disappears.
-  Stream<List<Slot>> watchFreeSlots(String tid);
+  /// Times from now on, earliest first, also the taken ones ([Slot.booked]).
+  /// Updates live, so a time someone else books is crossed out.
+  Stream<List<Slot>> watchSlots(String tid);
 
   /// The next free time, for the discovery cards.
   Stream<Slot?> watchNextFree(String tid);
+
+  /// Written reviews, newest month first.
+  Stream<List<Review>> watchReviews(String tid);
 }
 
 /// Reads therapists straight from Firestore; the security rules only let
@@ -49,27 +52,29 @@ class FirestoreTherapistsRepository implements TherapistsRepository {
       .orderBy('start')
       .limit(limit);
 
-  List<Slot> _free(QuerySnapshot<Map<String, dynamic>> s) {
+  List<Slot> _coming(QuerySnapshot<Map<String, dynamic>> s) {
     final now = _now();
-    return s.docs
-        .map((d) => Slot.fromMap(d.id, d.data()))
-        .whereType<Slot>()
-        .where((x) => !x.booked && x.start.isAfter(now))
-        .toList();
+    return s.docs.map((d) => Slot.fromMap(d.id, d.data())).whereType<Slot>().where((x) => x.start.isAfter(now)).toList();
   }
 
   @override
-  Stream<List<Slot>> watchFreeSlots(String tid) =>
-      _upcoming(tid, 400).snapshots().map(_free).transform(_hiddenAsEmpty());
+  Stream<List<Slot>> watchSlots(String tid) =>
+      _upcoming(tid, 800).snapshots().map(_coming).transform(_hiddenAsEmpty());
 
   @override
   Stream<Slot?> watchNextFree(String tid) => _upcoming(tid, 25)
       .snapshots()
-      .map((s) {
-        final free = _free(s);
-        return free.isEmpty ? null : free.first;
-      })
+      .map((s) => _coming(s).where((x) => !x.booked).firstOrNull)
       .transform(_hiddenAsNull());
+
+  @override
+  Stream<List<Review>> watchReviews(String tid) => _db
+      .collection('therapists/$tid/reviews')
+      .orderBy('month', descending: true)
+      .limit(100)
+      .snapshots()
+      .map((s) => s.docs.map((d) => Review.fromMap(d.id, d.data())).where((r) => r.text.isNotEmpty).toList())
+      .transform(_hiddenAsEmpty());
 }
 
 /// Once a profile is hidden the rules refuse the read: treat it as gone.
@@ -78,7 +83,7 @@ StreamTransformer<T?, T?> _hiddenAsNull<T>() => StreamTransformer.fromHandlers(
           e is FirebaseException && e.code == 'permission-denied' ? sink.add(null) : sink.addError(e, st),
     );
 
-StreamTransformer<List<Slot>, List<Slot>> _hiddenAsEmpty() => StreamTransformer.fromHandlers(
+StreamTransformer<List<T>, List<T>> _hiddenAsEmpty<T>() => StreamTransformer.fromHandlers(
       handleError: (e, st, sink) =>
-          e is FirebaseException && e.code == 'permission-denied' ? sink.add(const []) : sink.addError(e, st),
+          e is FirebaseException && e.code == 'permission-denied' ? sink.add(<T>[]) : sink.addError(e, st),
     );

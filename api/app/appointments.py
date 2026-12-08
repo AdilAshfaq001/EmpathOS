@@ -1,22 +1,26 @@
-"""Appointment lifecycle helpers (design doc v2, sections 3.12, 3.16, 7.2).
+"""Appointment statuses, video attendance and the ticker (design doc v2, sections
+3.12, 3.16, 7.2; booking policy V2).
 
-Statuses: Pending -> Confirmed (therapist accepts) | Rejected; Confirmed -> Ready
-(join window, online only) -> In progress -> Completed; No-show; Cancelled.
-Nothing can change after the start time except completion and no-show.
+Pending -> Offered | Accepted -> Confirmed (paid) -> Ready (join window) ->
+In progress -> Completed; or Rejected, Cancelled, No-show. How an appointment
+moves up to and out of Confirmed is in booking.py. All sessions are video.
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import video
-from .firebase import DELETE_FIELD, SERVER_TIMESTAMP, db, transactional
-from .notebooks import drop_unused_session_page, ensure_session_page, notebook_id  # noqa: F401 (re-exported)
-from .slots import slot_booked  # noqa: F401 (re-exported)
+from .firebase import SERVER_TIMESTAMP, db, transactional
+
+log = logging.getLogger("empathos.appointments")
 
 TZ = ZoneInfo("Asia/Karachi")
 
 PENDING = "Pending"
+OFFERED = "Offered"
+ACCEPTED = "Accepted"
 CONFIRMED = "Confirmed"
 REJECTED = "Rejected"
 READY = "Ready"
@@ -25,8 +29,8 @@ COMPLETED = "Completed"
 NO_SHOW = "No-show"
 CANCELLED = "Cancelled"
 
-ACTIVE = (PENDING, CONFIRMED, READY, IN_PROGRESS)
-UPCOMING = (PENDING, CONFIRMED, READY)
+ACTIVE = (PENDING, OFFERED, ACCEPTED, CONFIRMED, READY, IN_PROGRESS)
+NOT_BOOKED = (PENDING, OFFERED, ACCEPTED, REJECTED, CANCELLED)
 SIDES = video.SIDES
 
 DEFAULT_CONFIG = {"joinWindowMin": 10, "graceMin": 15}
@@ -49,23 +53,6 @@ def notify(recipient: str, type_: str, payload: dict, batch=None) -> None:
 
 def slot_ref(tid: str, slot_id: str):
     return db().collection("therapists").document(tid).collection("availability").document(slot_id)
-
-
-def read_slot(a: dict, tx=None):
-    """Read the appointment's slot (inside a transaction: before any write)."""
-    return slot_ref(a["therapistId"], a["slotId"]).get(transaction=tx) if tx else slot_ref(a["therapistId"], a["slotId"]).get()
-
-
-def free_slot(a: dict, aid: str, snap=None, tx=None) -> None:
-    """Release the slot so others can book it, if it still exists and still
-    belongs to this appointment. `snap` must be read first when using `tx`."""
-    snap = snap if snap is not None else read_slot(a)
-    if not snap.exists or not slot_booked(snap.to_dict()):
-        return
-    if (snap.to_dict() or {}).get("appointmentId") not in (None, aid):
-        return
-    data = {"booked": False, "appointmentId": DELETE_FIELD, "bookedBy": DELETE_FIELD}
-    (tx.update(snap.reference, data) if tx else snap.reference.update(data))
 
 
 def local_label(dt: datetime) -> str:
@@ -95,7 +82,7 @@ def apply_attendance(aid: str, joins=(), leaves=(), room_closed: bool = False, s
         if not snap.exists or seen:
             return snap.to_dict() if snap.exists else None
         a = snap.to_dict()
-        if a.get("mode") != "online" or a["status"] in (PENDING, REJECTED, CANCELLED):
+        if a["status"] in NOT_BOOKED:
             return a
         before = {s: bool((a.get("presence") or {}).get(s)) for s in SIDES}
         presence = dict(before)
@@ -103,14 +90,17 @@ def apply_attendance(aid: str, joins=(), leaves=(), room_closed: bool = False, s
         for s in joins:
             if not presence[s]:
                 events.append({"type": "join", "who": s})
+                upd[f"{s}LeftAt"] = None
             presence[s] = True
             if not a.get(f"{s}JoinedAt"):
                 upd[f"{s}JoinedAt"] = at
         for s in leaves:
             if presence[s]:
                 events.append({"type": "leave", "who": s})
+                upd[f"{s}LeftAt"] = at
             presence[s] = False
         if room_closed:
+            upd.update({f"{s}LeftAt": at for s in SIDES if presence[s]})
             presence = {s: False for s in SIDES}
             events.append({"type": "room_closed", "who": "system"})
             if a["status"] == IN_PROGRESS and not a.get("roomClosedAt"):
@@ -137,7 +127,7 @@ def sync_presence(aid: str) -> dict | None:
     Raises video.VideoUnavailable if LiveKit can't be reached."""
     snap = db().collection("appointments").document(aid).get()
     a = snap.to_dict() if snap.exists else None
-    if not a or a.get("mode") != "online" or a["status"] not in (READY, IN_PROGRESS):
+    if not a or a["status"] not in (READY, IN_PROGRESS):
         return a
     idents = video.present_identities(aid)
     presence = a.get("presence") or {}
@@ -185,9 +175,12 @@ def handle_webhook(event) -> str:
     return "ignored"
 
 
-def _no_show(ref, at: datetime) -> str | None:
-    """15 minutes after the start, an online session that never had both people
-    becomes a No-show, recording who didn't come."""
+def _no_show(ref, at: datetime, known: bool = True) -> str | None:
+    """15 minutes after the start, a session that never had both people becomes a
+    No-show, recording who didn't come and settling the fee (policy sections 4 and 7).
+    `known` is False when our own server was down, so attendance can't be judged."""
+    from . import booking, reliability
+
     @transactional
     def run(tx):
         a = ref.get(transaction=tx).to_dict()
@@ -197,16 +190,19 @@ def _no_show(ref, at: datetime) -> str | None:
         if u and t:
             tx.update(ref, {"status": IN_PROGRESS, "startedAt": at, "updatedAt": SERVER_TIMESTAMP})
             return None
-        by = "both" if not (u or t) else ("user" if t else "therapist")
-        tx.update(ref, {"status": NO_SHOW, "noShowBy": by, "noShowAt": at, "updatedAt": SERVER_TIMESTAMP})
+        by = "unknown" if not known else "both" if not (u or t) else ("user" if t else "therapist")
+        tx.update(ref, {"status": NO_SHOW, "noShowBy": by, "noShowAt": at,
+                        **booking.no_show_fields(tx, ref.id, a, by, at), "updatedAt": SERVER_TIMESTAMP})
         return by
 
     by = run(db().transaction())
     if by:
         a = ref.get().to_dict()
-        for who in ("userId", "therapistId"):
-            notify(a[who], "appointment_no_show", {"appointmentId": ref.id, "noShowBy": by,
+        money = a.get("money") or {}
+        for who, amount in (("userId", money.get("refund", 0)), ("therapistId", money.get("payout", 0))):
+            notify(a[who], "appointment_no_show", {"appointmentId": ref.id, "noShowBy": by, "amount": amount,
                                                    "when": local_label(a["start"])})
+        reliability.refresh(a["therapistId"], at)
     return by
 
 
@@ -224,42 +220,74 @@ def _move(ref, frm: tuple, data: dict) -> bool:
 
 
 # ---------------------------------------------------------------- ticker
+OUTAGE = timedelta(minutes=5)
+ATTENDANCE_WAIT = timedelta(minutes=60)
+
+
+def _heartbeat(at: datetime) -> tuple[datetime, datetime] | None:
+    """Note that the ticker is running, and return the last time it wasn't (a gap of
+    more than 5 minutes), so a session during our own outage isn't held against anyone."""
+    ref = db().collection("config").document("heartbeat")
+    snap = ref.get()
+    d = (snap.to_dict() or {}) if snap.exists else {}
+    if d.get("at") and at - d["at"] > OUTAGE:
+        d["downFrom"], d["downTo"] = d["at"], at
+    ref.set({**d, "at": at})
+    return (d["downFrom"], d["downTo"]) if d.get("downFrom") else None
+
+
 def tick(at: datetime | None = None) -> dict:
     """Runs every minute (APScheduler, section 7.2).
-    * Confirmed online -> Ready when the join window opens (10 minutes before).
-    * Unanswered requests are cancelled at their start time and the slot freed.
+    * Booking deadlines that have passed are applied (booking.py).
+    * Confirmed -> Ready when the join window opens (10 minutes before).
+    * A client who didn't say whether they agreed to an early end: the fee is released.
     * Open video sessions: attendance is synced from LiveKit; 15 minutes after
       the start a session without both people becomes a No-show.
     The system never ends a session because time is up."""
+    from . import booking
+
     at = at or now()
     cfg = config()
-    out = {"ready": 0, "expired": 0, "synced": 0, "noShow": 0}
-    grace = timedelta(minutes=cfg["graceMin"])
-    q = db().collection("appointments").where("status", "in", [PENDING, CONFIRMED, READY, IN_PROGRESS])
-    for snap in q.stream():
-        a = snap.to_dict()
-        start, ref = a.get("start"), snap.reference
-        if not start:
-            continue
-        online = a.get("mode") == "online"
-        if a["status"] == CONFIRMED and online and start - timedelta(minutes=cfg["joinWindowMin"]) <= at:
-            out["ready"] += _move(ref, (CONFIRMED,), {"status": READY, "readyAt": at})
-        elif a["status"] == PENDING and start <= at:
-            if _move(ref, (PENDING,), {"status": CANCELLED, "cancelledBy": "system",
-                                       "cancelReason": "The therapist didn't respond before the start time."}):
-                notify(a["userId"], "appointment_expired", {"appointmentId": snap.id, "when": local_label(start)})
-                free_slot(a, snap.id)
-                out["expired"] += 1
-        elif a["status"] in (READY, IN_PROGRESS) and online:
-            if video.configured() and a.get("roomName"):
-                try:
-                    sync_presence(snap.id)
-                    out["synced"] += 1
-                except video.VideoUnavailable:
-                    pass
-            if a["status"] == READY and start + grace <= at and _no_show(ref, at):
-                out["noShow"] += 1
+    out = {"due": 0, "ready": 0, "synced": 0, "noShow": 0}
+    window, grace = timedelta(minutes=cfg["joinWindowMin"]), timedelta(minutes=cfg["graceMin"])
+    down = _heartbeat(at)
+    for snap in db().collection("appointments").where("status", "in", list(ACTIVE)).stream():
+        try:
+            _tick_one(booking, snap, at, window, grace, down, out)
+        except Exception:  # one bad appointment must not stop the others
+            log.exception("ticker failed for appointment %s", snap.id)
+    for snap in db().collection("appointments").where("earlyEnd.state", "==", "asked").stream():
+        try:
+            out["due"] += booking.bring_up_to_date(snap.id, at)
+        except Exception:
+            log.exception("ticker failed for appointment %s", snap.id)
     return out
+
+
+def _tick_one(booking, snap, at, window, grace, down, out) -> None:
+    a, ref = snap.to_dict(), snap.reference
+    if not a.get("start"):
+        return
+    if booking.is_due(a, at) and booking.bring_up_to_date(snap.id, at):
+        out["due"] += 1
+        a = ref.get().to_dict()
+    start = a["start"]
+    if a["status"] == CONFIRMED and start - window <= at:
+        out["ready"] += _move(ref, (CONFIRMED,), {"status": READY, "readyAt": at})
+    elif a["status"] in (READY, IN_PROGRESS):
+        seen = True
+        if video.configured() and a.get("roomName"):
+            try:
+                sync_presence(snap.id)
+                out["synced"] += 1
+            except video.VideoUnavailable:
+                seen = False
+        if a["status"] == READY and start + grace <= at:
+            if not seen and at < start + ATTENDANCE_WAIT:
+                return  # LiveKit can't be reached: try again before judging anyone
+            missed = down is not None and down[0] < start + grace and down[1] > start - window
+            if _no_show(ref, at, known=seen and not missed):
+                out["noShow"] += 1
 
 
 def send_reminders(at: datetime | None = None) -> int:
@@ -280,7 +308,7 @@ def send_reminders(at: datetime | None = None) -> int:
         if not kind:
             continue
         snap.reference.update({f"reminders.{kind}": at})
-        payload = {"appointmentId": snap.id, "when": local_label(a["start"]), "kind": kind, "mode": a.get("mode")}
+        payload = {"appointmentId": snap.id, "when": local_label(a["start"]), "kind": kind}
         notify(a["userId"], "appointment_reminder", {**payload, "with": a.get("therapistName")})
         notify(a["therapistId"], "appointment_reminder", {**payload, "with": a.get("userDisplayName")})
         sent += 1

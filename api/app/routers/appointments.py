@@ -1,21 +1,25 @@
-"""Booking and appointment actions (design doc v2, sections 3.12, 7.1).
+"""Booking and appointment actions (booking policy V2; design doc v2, section 3.15).
 
-Users (Android app) book, reschedule and cancel. Therapists accept, reject,
-cancel, and close in-person sessions. Every status change goes through here;
-Firestore rules give clients read-only access to their own appointments.
+Clients (Android app) request, pick, pay, reschedule and cancel. Therapists accept,
+offer other times, decline, reschedule and cancel. The rules are in booking.py and
+booking_rules.py; every status change goes through here, and Firestore rules give
+both sides read-only access to their own appointments.
 """
 from __future__ import annotations
 
+import secrets
 from datetime import timedelta
-from typing import Literal
+from functools import wraps
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .. import appointments as ap
-from .. import video
+from .. import booking, reliability, video
+from .. import booking_rules as rules
 from ..firebase import SERVER_TIMESTAMP, db, transactional
 from ..security import VERIFIED, Principal, app_user, participant, therapist, verified_therapist
+from .therapists import not_bookable
 
 router = APIRouter(prefix="/appointments", tags=["appointments"])
 
@@ -36,248 +40,169 @@ def _load(aid: str) -> dict:
     return snap.to_dict()
 
 
-def _resolve_mode(slot_mode: str, wanted: str | None) -> str:
-    if slot_mode == "both":
-        if wanted not in ("online", "in_person"):
-            raise HTTPException(400, "Choose video or in person for this time.")
-        return wanted
-    if wanted and wanted != slot_mode:
-        raise HTTPException(400, "This time is only available as " + ("video." if slot_mode == "online" else "in person."))
-    return slot_mode
-
-
-def _check_user_free(uid: str, start, end, ignore: str | None = None) -> None:
-    for s in db().collection("appointments").where("userId", "==", uid).stream():
-        a = s.to_dict()
-        if s.id != ignore and a["status"] in ap.ACTIVE and a["start"] < end and start < a["end"]:
-            raise HTTPException(409, "You already have a session at that time.")
-
-
-def _bookable_therapist(tid: str) -> dict:
-    snap = db().collection("therapists").document(tid).get()
-    t = snap.to_dict() if snap.exists else None
-    if not t or t.get("verificationStatus") != VERIFIED or not t.get("published"):
-        raise HTTPException(404, "This therapist isn't taking bookings.")
-    return t
-
-
-# ---------------------------------------------------------------- user: book
-class BookIn(BaseModel):
-    therapistId: str
-    slotId: str
-    mode: Literal["online", "in_person"] | None = None
-    note: str = Field("", max_length=300)
-
-
-@router.post("", status_code=201)
-def book(body: BookIn, p: Principal = Depends(app_user)):
-    t = _bookable_therapist(body.therapistId)
-    sref = ap.slot_ref(body.therapistId, body.slotId)
-    pre = sref.get()
-    if not pre.exists:
-        raise HTTPException(404, "That time is no longer available.")
-    s = pre.to_dict()
-    mode = _resolve_mode(s["mode"], body.mode)
-    _check_user_free(p.uid, s["start"], s["end"])
-    aref = db().collection("appointments").document()
-
-    @transactional
-    def run(tx):
-        slot = sref.get(transaction=tx)
-        if not slot.exists or ap.slot_booked(slot.to_dict()):
-            raise Conflict("Someone just booked that time. Please pick another.")
-        if slot.get("start") <= ap.now():
-            raise Conflict("That time has already started.")
-        # Slots are public: mark them taken without saying who took them.
-        tx.update(sref, {"booked": True, "appointmentId": aref.id})
-        tx.set(aref, {
-            "userId": p.uid, "userDisplayName": p.name or "Client",
-            "therapistId": body.therapistId, "therapistName": t["profile"].get("fullName", ""),
-            "slotId": body.slotId, "start": slot.get("start"), "end": slot.get("end"),
-            "mode": mode, "status": ap.PENDING, "note": body.note.strip(),
-            "roomName": None, "userJoinedAt": None, "therapistJoinedAt": None,
-            "endedAt": None, "endedBy": None, "rating": None,
-            "createdAt": SERVER_TIMESTAMP, "updatedAt": SERVER_TIMESTAMP,
-        })
-
-    try:
-        run(db().transaction())
-    except Conflict as c:
-        raise HTTPException(409, c.msg)
-    ap.notify(body.therapistId, "booking_request", {"appointmentId": aref.id, "when": ap.local_label(s["start"]),
-                                                    "client": p.name})
-    return {"appointmentId": aref.id, "status": ap.PENDING}
-
-
-class RescheduleIn(BaseModel):
-    slotId: str
-    mode: Literal["online", "in_person"] | None = None
-
-
-@router.post("/{aid}/reschedule")
-def reschedule(aid: str, body: RescheduleIn, p: Principal = Depends(app_user)):
-    a = _load(aid)
-    if a["userId"] != p.uid:
-        raise HTTPException(404, "Appointment not found.")
-    if a["status"] not in ap.UPCOMING or a["start"] <= ap.now():
-        raise HTTPException(409, "This appointment can't be changed any more.")
-    if body.slotId == a["slotId"]:
-        raise HTTPException(400, "Pick a different time.")
-    _bookable_therapist(a["therapistId"])
-    new_ref = ap.slot_ref(a["therapistId"], body.slotId)
-    pre = new_ref.get()
-    if not pre.exists:
-        raise HTTPException(404, "That time is no longer available.")
-    mode = _resolve_mode(pre.get("mode"), body.mode)
-    _check_user_free(p.uid, pre.get("start"), pre.get("end"), ignore=aid)
-    was_confirmed = a["status"] in (ap.CONFIRMED, ap.READY)
-
-    @transactional
-    def run(tx):
-        cur = _aref(aid).get(transaction=tx)
-        slot = new_ref.get(transaction=tx)
-        old = ap.read_slot(a, tx)
-        if cur.get("status") not in ap.UPCOMING:
-            raise Conflict("This appointment can't be changed any more.")
-        if not slot.exists or ap.slot_booked(slot.to_dict()) or slot.get("start") <= ap.now():
-            raise Conflict("Someone just booked that time. Please pick another.")
-        tx.update(new_ref, {"booked": True, "appointmentId": aid})
-        ap.free_slot(a, aid, old, tx)
-        tx.update(_aref(aid), {"slotId": body.slotId, "start": slot.get("start"), "end": slot.get("end"),
-                               "mode": mode, "status": ap.PENDING, "rescheduledFrom": a["start"],
-                               "updatedAt": SERVER_TIMESTAMP})
-
-    try:
-        run(db().transaction())
-    except Conflict as c:
-        raise HTTPException(409, c.msg)
-    if was_confirmed:
-        ap.drop_unused_session_page(aid, a)
-    ap.notify(a["therapistId"], "booking_rescheduled", {"appointmentId": aid, "when": ap.local_label(pre.get("start")),
-                                                         "client": a.get("userDisplayName")})
-    return {"status": ap.PENDING}
-
-
-# ---------------------------------------------------------------- either side: cancel
-class CancelIn(BaseModel):
-    reason: str = Field("", max_length=300)
-
-
-@router.post("/{aid}/cancel")
-def cancel(aid: str, body: CancelIn, p: Principal = Depends(participant)):
-    a = _load(aid)
+def _side(a: dict, p: Principal) -> str:
     side = "user" if p.role == "user" else "therapist"
-    if a["userId" if side == "user" else "therapistId"] != p.uid:
+    if ap.side_uid(a, side) != p.uid:
         raise HTTPException(404, "Appointment not found.")
-
-    @transactional
-    def run(tx):
-        cur = _aref(aid).get(transaction=tx).to_dict()
-        slot = ap.read_slot(cur, tx)
-        if cur["status"] not in ap.UPCOMING or cur["start"] <= ap.now():
-            raise Conflict("This appointment can't be cancelled any more.")
-        ap.free_slot(cur, aid, slot, tx)
-        tx.update(_aref(aid), {"status": ap.CANCELLED, "cancelledBy": side, "cancelReason": body.reason.strip(),
-                               "cancelledAt": SERVER_TIMESTAMP, "updatedAt": SERVER_TIMESTAMP})
-        return cur
-
-    try:
-        cur = run(db().transaction())
-    except Conflict as c:
-        raise HTTPException(409, c.msg)
-    if cur["status"] in (ap.CONFIRMED, ap.READY):
-        ap.drop_unused_session_page(aid, cur)
-    other = cur["therapistId"] if side == "user" else cur["userId"]
-    ap.notify(other, "appointment_cancelled", {"appointmentId": aid, "by": side, "when": ap.local_label(cur["start"]),
-                                               "reason": body.reason.strip()})
-    return {"status": ap.CANCELLED}
+    return side
 
 
-# ---------------------------------------------------------------- therapist: accept / reject
 def _own(aid: str, p: Principal) -> dict:
+    """The appointment, if it belongs to this person."""
     a = _load(aid)
-    if a["therapistId"] != p.uid:
-        raise HTTPException(404, "Appointment not found.")
+    _side(a, p)
     return a
 
 
+def refusals(fn):
+    """What the booking rules refuse becomes a 409 with their message."""
+    @wraps(fn)
+    def call(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except booking.Refused as e:
+            raise HTTPException(409, str(e))
+    return call
+
+
+# ---------------------------------------------------------------- client: request, pick, pay
+class BookIn(BaseModel):
+    therapistId: str
+    slotId: str
+    note: str = Field("", max_length=rules.NOTE_MAX)
+
+
+@router.post("", status_code=201)
+@refusals
+def book(body: BookIn, p: Principal = Depends(app_user)):
+    snap = db().collection("therapists").document(body.therapistId).get()
+    t = snap.to_dict() if snap.exists else None
+    why = not_bookable(t, ap.now())
+    if why:
+        raise HTTPException(404, why)
+    # Policy section 9: the client ticks "I understand" before their first request.
+    agreed = db().collection("users").document(p.uid).collection("consents").document("bookingRules").get()
+    if not agreed.exists or (agreed.to_dict() or {}).get("noticeVersion") != rules.VERSION:
+        raise HTTPException(428, "Please read how booking works first. You may need to update the app.")
+    aid = booking.request(p.uid, p.name, body.therapistId, t, body.slotId, body.note.strip())
+    return {"appointmentId": aid, "status": ap.PENDING}
+
+
+class SlotIn(BaseModel):
+    slotId: str
+
+
+@router.post("/{aid}/pick")
+@refusals
+def pick(aid: str, body: SlotIn, p: Principal = Depends(app_user)):
+    _own(aid, p)
+    return booking.pick(aid, body.slotId)
+
+
+@router.post("/{aid}/decline-offer")
+@refusals
+def decline_offer(aid: str, p: Principal = Depends(app_user)):
+    _own(aid, p)
+    return booking.decline_offer(aid)
+
+
+class PayIn(BaseModel):
+    amount: int  # what the pay screen showed
+
+
+@router.post("/{aid}/pay")
+@refusals
+def pay(aid: str, body: PayIn, p: Principal = Depends(app_user)):
+    """Demo payment: no real money moves (policy section 10)."""
+    _own(aid, p)
+    return booking.pay(aid, body.amount)
+
+
+class MoveIn(SlotIn):
+    expect: int | None = None  # the refund rate shown: the most they can get back after the move
+
+
+@router.post("/{aid}/reschedule")
+@refusals
+def reschedule(aid: str, body: MoveIn, p: Principal = Depends(app_user)):
+    """The client asks for another time; the booking stays until the therapist agrees."""
+    _own(aid, p)
+    return booking.ask_move(aid, body.slotId, body.expect)
+
+
+# ---------------------------------------------------------------- either side
+@router.get("/{aid}/options")
+def options(aid: str, p: Principal = Depends(participant)):
+    """What cancelling or rescheduling would do right now, to show before acting."""
+    return booking.options(aid, _side(_load(aid), p))
+
+
+class CancelIn(BaseModel):
+    reason: str = Field("", max_length=rules.NOTE_MAX)
+    # The outcome the person was shown: rupees back (client) or broken sessions
+    # (therapist). If it isn't that any more, nothing happens.
+    expect: float | None = None
+
+
+@router.post("/{aid}/cancel")
+@refusals
+def cancel(aid: str, body: CancelIn, p: Principal = Depends(participant)):
+    side = _side(_load(aid), p)
+    return booking.cancel(aid, side, body.reason.strip(), body.expect)
+
+
+@router.post("/{aid}/withdraw")
+@refusals
+def withdraw(aid: str, p: Principal = Depends(participant)):
+    return booking.withdraw(aid, _side(_load(aid), p))
+
+
+# ---------------------------------------------------------------- therapist: answer, reschedule
 @router.post("/{aid}/accept")
+@refusals
 def accept(aid: str, p: Principal = Depends(verified_therapist)):
     _own(aid, p)
-
-    @transactional
-    def run(tx):
-        cur = _aref(aid).get(transaction=tx).to_dict()
-        if cur["status"] != ap.PENDING:
-            raise Conflict("This request was already answered or withdrawn.")
-        if cur["start"] <= ap.now():
-            raise Conflict("This request's time has passed.")
-        tx.update(_aref(aid), {"status": ap.CONFIRMED, "confirmedAt": SERVER_TIMESTAMP, "updatedAt": SERVER_TIMESTAMP})
-        return cur
-
-    try:
-        a = run(db().transaction())
-    except Conflict as c:
-        raise HTTPException(409, c.msg)
-    nid, n = ap.ensure_session_page(aid, a)  # section 7.2: notebook created on accept
-    _aref(aid).update({"notebookId": nid, "sessionNumber": n})
-    ap.notify(a["userId"], "booking_accepted", {"appointmentId": aid, "when": ap.local_label(a["start"]),
-                                                "therapist": a.get("therapistName")})
-    return {"status": ap.CONFIRMED, "notebookId": nid, "sessionNumber": n}
+    return booking.accept(aid)
 
 
 class RejectIn(BaseModel):
-    message: str = Field("", max_length=300)
+    message: str = Field("", max_length=rules.NOTE_MAX)
 
 
 @router.post("/{aid}/reject")
+@refusals
 def reject(aid: str, body: RejectIn, p: Principal = Depends(therapist)):
     _own(aid, p)
-
-    @transactional
-    def run(tx):
-        cur = _aref(aid).get(transaction=tx).to_dict()
-        slot = ap.read_slot(cur, tx)
-        if cur["status"] != ap.PENDING:
-            raise Conflict("This request was already answered or withdrawn.")
-        ap.free_slot(cur, aid, slot, tx)
-        tx.update(_aref(aid), {"status": ap.REJECTED, "rejectMessage": body.message.strip(),
-                               "rejectedAt": SERVER_TIMESTAMP, "updatedAt": SERVER_TIMESTAMP})
-        return cur
-
-    try:
-        a = run(db().transaction())
-    except Conflict as c:
-        raise HTTPException(409, c.msg)
-    ap.notify(a["userId"], "booking_rejected", {"appointmentId": aid, "when": ap.local_label(a["start"]),
-                                                "message": body.message.strip()})
-    return {"status": ap.REJECTED}
+    return booking.reject(aid, body.message.strip())
 
 
-# ---------------------------------------------------------------- therapist: close in-person sessions
-@router.post("/{aid}/complete")
-def complete(aid: str, p: Principal = Depends(verified_therapist)):
-    """In-person sessions are marked completed by hand (section 3.12).
-    Online sessions are completed with End session in the video room."""
-    a = _own(aid, p)
-    if a["mode"] != "in_person":
-        raise HTTPException(400, "Online sessions end from the session room.")
-    if a["start"] > ap.now() or not ap._move(_aref(aid), (ap.CONFIRMED,), {
-            "status": ap.COMPLETED, "endedAt": SERVER_TIMESTAMP, "endedBy": "therapist"}):
-        raise HTTPException(409, "You can mark this session completed once it has started.")
-    return {"status": ap.COMPLETED}
+class OfferIn(BaseModel):
+    slotIds: list[str] = Field(min_length=1, max_length=rules.MAX_OFFERED)
+    note: str = Field("", max_length=rules.NOTE_MAX)
+    expect: float | None = None  # propose only: what it counts as if the client declines
+
+    @field_validator("slotIds")
+    @classmethod
+    def _unique(cls, v: list[str]) -> list[str]:
+        if len(set(v)) != len(v):
+            raise ValueError("Choose different times.")
+        return v
 
 
-@router.post("/{aid}/no-show")
-def no_show(aid: str, p: Principal = Depends(verified_therapist)):
-    a = _own(aid, p)
-    grace = timedelta(minutes=ap.config()["graceMin"])
-    if a["mode"] != "in_person":
-        raise HTTPException(400, "No-shows for online sessions are recorded automatically.")
-    if a["start"] + grace > ap.now() or not ap._move(_aref(aid), (ap.CONFIRMED,), {
-            "status": ap.NO_SHOW, "noShowBy": "user", "noShowAt": SERVER_TIMESTAMP}):
-        raise HTTPException(409, f"You can mark a no-show {grace.seconds // 60} minutes after the start time.")
-    return {"status": ap.NO_SHOW}
+@router.post("/{aid}/offer")
+@refusals
+def offer(aid: str, body: OfferIn, p: Principal = Depends(verified_therapist)):
+    """Answer a request or a client's reschedule request with up to 3 other times."""
+    _own(aid, p)
+    return booking.offer(aid, body.slotIds, body.note.strip())
+
+
+@router.post("/{aid}/propose")
+@refusals
+def propose(aid: str, body: OfferIn, p: Principal = Depends(verified_therapist)):
+    """The therapist needs to reschedule a booked session: offer up to 3 new times."""
+    _own(aid, p)
+    return booking.propose_move(aid, body.slotIds, body.note.strip(), body.expect)
 
 
 # ---------------------------------------------------------------- video sessions (section 3.15)
@@ -286,15 +211,10 @@ _ENDED = {
     ap.NO_SHOW: "This session was recorded as a no-show.",
     ap.CANCELLED: "This appointment was cancelled.",
     ap.REJECTED: "This request was declined.",
-    ap.PENDING: "This appointment isn't confirmed yet.",
+    ap.PENDING: "This session isn't booked yet.",
+    ap.OFFERED: "This session isn't booked yet.",
+    ap.ACCEPTED: "This session isn't paid for yet.",
 }
-
-
-def _side(a: dict, p: Principal) -> str:
-    side = "user" if p.role == "user" else "therapist"
-    if ap.side_uid(a, side) != p.uid:
-        raise HTTPException(404, "Appointment not found.")
-    return side
 
 
 def _presence_view(aid: str, a: dict) -> dict:
@@ -309,8 +229,6 @@ def join(aid: str, p: Principal = Depends(participant)):
     people) and returns a short-lived token for that room only."""
     a = _load(aid)
     side = _side(a, p)
-    if a["mode"] != "online":
-        raise HTTPException(400, "This is an in-person session, so there's no video call.")
     if side == "therapist":
         t = p.therapist
     else:
@@ -368,7 +286,7 @@ def presence(aid: str, p: Principal = Depends(participant)):
     """Who is in the room, read from LiveKit (never from the clients)."""
     a = _load(aid)
     _side(a, p)
-    if a["mode"] == "online" and a["status"] in (ap.READY, ap.IN_PROGRESS) and video.configured():
+    if a["status"] in (ap.READY, ap.IN_PROGRESS) and video.configured():
         try:
             a = ap.sync_presence(aid) or a
         except video.VideoUnavailable:
@@ -381,8 +299,6 @@ def end(aid: str, p: Principal = Depends(verified_therapist)):
     """Only the therapist ends a session: status Completed, the room is closed
     and its tokens stop working. The notebook stays open."""
     a = _own(aid, p)
-    if a["mode"] != "online":
-        raise HTTPException(400, "Mark in-person sessions completed from Appointments.")
     if a["status"] in (ap.READY, ap.IN_PROGRESS) and video.configured():
         try:
             ap.sync_presence(aid)
@@ -397,14 +313,15 @@ def end(aid: str, p: Principal = Depends(verified_therapist)):
                            "as a no-show 15 minutes after the start time.")
         if cur["status"] != ap.IN_PROGRESS:
             raise Conflict(_ENDED.get(cur["status"], "This session isn't running."))
+        fields = booking.finish_fields(tx, aid, cur, ap.now())
         tx.update(_aref(aid), {"status": ap.COMPLETED, "endedAt": SERVER_TIMESTAMP, "endedBy": "therapist",
-                               "presence": {s: False for s in ap.SIDES}, "updatedAt": SERVER_TIMESTAMP})
+                               "presence": {s: False for s in ap.SIDES}, **fields, "updatedAt": SERVER_TIMESTAMP})
         tx.set(_aref(aid).collection("events").document(),
                {"type": "ended", "who": "therapist", "at": ap.now(), "source": "api"})
-        return cur
+        return cur, (fields.get("earlyEnd") or {}).get("minutes")
 
     try:
-        cur = run(db().transaction())
+        cur, early = run(db().transaction())
     except Conflict as c:
         raise HTTPException(409, c.msg)
     closed = True
@@ -414,23 +331,61 @@ def end(aid: str, p: Principal = Depends(verified_therapist)):
         except Exception:  # the status is already Completed, which blocks new joins
             closed = False
     ap.notify(cur["userId"], "session_ended", {"appointmentId": aid, "therapist": cur.get("therapistName"),
-                                               "when": ap.local_label(cur["start"])})
-    return {"status": ap.COMPLETED, "roomClosed": closed}
+                                               "when": ap.local_label(cur["start"]), "early": early})
+    reliability.refresh(cur["therapistId"], ap.now())
+    return {"status": ap.COMPLETED, "roomClosed": closed, "early": early}
 
 
+class EarlyEndIn(BaseModel):
+    agreed: bool
+
+
+@router.post("/{aid}/early-end")
+@refusals
+def early_end(aid: str, body: EarlyEndIn, p: Principal = Depends(app_user)):
+    """The therapist ended the session early: did the client agree to that?"""
+    if _load(aid)["userId"] != p.uid:
+        raise HTTPException(404, "Appointment not found.")
+    return booking.answer_early_end(aid, body.agreed)
+
+
+# ---------------------------------------------------------------- reviews
 class RatingIn(BaseModel):
     stars: int = Field(ge=1, le=5)
+    text: str = Field("", max_length=500)
 
 
 @router.post("/{aid}/rating")
 def rate(aid: str, body: RatingIn, p: Principal = Depends(app_user)):
-    """After a completed session the client can rate it once (section 3.15)."""
-    a = _load(aid)
-    if a["userId"] != p.uid:
+    """After a completed session the client can leave one review: stars and, if they
+    like, a few words. It shows on the therapist's public profile without a name.
+    The public copy carries nothing that leads back to the client or the session,
+    and only the month. The words are kept nowhere else."""
+    if _load(aid)["userId"] != p.uid:
         raise HTTPException(404, "Appointment not found.")
-    if a["status"] != ap.COMPLETED:
-        raise HTTPException(409, "You can rate a session once it has been completed.")
-    if a.get("rating") is not None:
-        raise HTTPException(409, "You've already rated this session.")
-    _aref(aid).update({"rating": body.stars, "ratedAt": SERVER_TIMESTAMP})
+    text = body.text.strip()
+
+    @transactional
+    def run(tx):
+        a = _aref(aid).get(transaction=tx).to_dict()
+        tref = db().collection("therapists").document(a["therapistId"])
+        t = tref.get(transaction=tx).to_dict() or {}
+        if a["status"] != ap.COMPLETED:
+            raise Conflict("You can rate a session once it has been completed.")
+        if a.get("rating") is not None:
+            raise Conflict("You've already rated this session.")
+        r = t.get("reviews") or {}
+        stars = list(r.get("stars") or [0] * 5)  # how many 1-star ... 5-star reviews
+        stars[body.stars - 1] += 1
+        count = sum(stars)
+        average = round(sum((i + 1) * n for i, n in enumerate(stars)) / count, 1)
+        tx.update(_aref(aid), {"rating": body.stars, "ratedAt": SERVER_TIMESTAMP})
+        tx.update(tref, {"reviews": {"stars": stars, "count": count, "average": average}, "rating": average})
+        tx.set(tref.collection("reviews").document(secrets.token_hex(10)),
+               {"stars": body.stars, "text": text, "month": ap.now().astimezone(ap.TZ).strftime("%Y-%m")})
+
+    try:
+        run(db().transaction())
+    except Conflict as c:
+        raise HTTPException(409, c.msg)
     return {"rating": body.stars}

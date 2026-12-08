@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from './api'
 
-/** Accept/reject/cancel/complete/no-show all go through the API; the list updates by itself. */
+/** Every change to a booking goes through the API; the lists update by themselves. */
 export function useAppointmentAction() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')

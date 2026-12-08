@@ -60,8 +60,12 @@ Portal: http://localhost:5173 · API docs: http://localhost:8000/docs
 ## Android app (`user-app/`)
 
 So far the app covers what a client needs to see a therapist: sign up, a Home screen, find a verified therapist,
-book a time, My appointments (change or cancel until the start), the pre-call check, the waiting room, the video
-call, a star rating afterwards, and in-app notifications (push comes later).
+request a time, pay when it's accepted (a demo payment), My sessions (cancel or ask to reschedule, with the exact
+refund shown), the pre-call check, the waiting room, the video call, an optional review afterwards, and in-app
+notifications (push comes later). A bottom bar has Home, Journal, Therapists and Me.
+
+Booking follows the policy in `files/booking/`. Every deadline, refund and score number is in `api/app/booking_rules.py`
+and nowhere else: the app and portal ask the backend (`GET /appointments/{id}/options`).
 
 It also has the **journal**: a one-time privacy notice, writing, editing and deleting entries (also offline; they
 upload by themselves later, once each), topics found by Gemini (stressors and events, no emotions), sharing entries
@@ -107,16 +111,20 @@ Run `adb reverse` again whenever you replug the tablet. The emulator needs no `a
 `user-app/lib/firebase_options.dart` and `user-app/android/app/google-services.json` (public client config).
 
 **Try a whole session:** sign up in the app, then make a time that starts in a few minutes on your own (Verified,
-published) therapist account, book it from the tablet, accept it in the portal, and join from both:
+published) therapist account, book it from the tablet, accept it in the portal, pay in the app, and join from both:
 
 ```bash
 cd api
-.venv\Scripts\python -m scripts.sim_client slot --therapist you@example.com --in 5            # --mode online|in_person|both
+.venv\Scripts\python -m scripts.sim_client slot --therapist you@example.com --in 5
 ```
 
 Slots are public, so a booked slot says only `booked: true` (plus the appointment id, which only the two people in
 it can open), never who booked it. This differs from the v2 data model, which had `bookedBy`;
 `python -m scripts.migrate_slots [--apply]` converts old slots.
+
+A database from before the booking policy needs `python -m scripts.switch_to_booking_v2` once. It deletes **every**
+appointment with its session notes, frees the slots, turns in-person hours into video hours and adds CNIC fingerprints.
+Without `--apply` it only lists what it would do. It was run on the project's database on 8 December 2026.
 
 ## Tests
 
@@ -135,9 +143,10 @@ they made at the end, even after a failure. They need deployed rules, `api/servi
 keys in `api/.env` (test_05 and test_06 also need `GEMINI_API_KEY`; test_06 also needs `DEEPGRAM_API_KEY` and uses Deepgram credit). Six parts, about 30 minutes in all (most of it
 network round trips to Firebase, and building the app):
 
-- `test_01`: onboarding, 2FA, credentials, admin review, profile and hours, booking, suspension (`scripts/e2e_check.py`).
+- `test_01`: onboarding, 2FA, credentials, admin review, profile and hours, booking rules, request,
+  offer, pay, reschedule, cancel and refunds, suspension (`scripts/e2e_check.py`).
 - `test_02`: a real LiveKit call with two participants (synthetic camera and microphone), attendance from LiveKit,
-  intruders removed, ending closes the room, rating; encrypted notes, finalize, addenda, follow-ups carried over;
+  intruders removed, ending closes the room, review; encrypted notes, finalize, addenda, follow-ups carried over;
   signed webhooks; the no-show clock; journals and shares under the Firestore rules (create, revoke, re-share,
   delete); templates; another therapist walled off; suspension.
 - `test_03`: the portal in Microsoft Edge (Playwright): sign in with the authenticator code, accept a request,
@@ -146,9 +155,9 @@ network round trips to Firebase, and building the app):
   It builds the portal into a temp folder, so a dev server you have open isn't touched.
   Set `EMPATHOS_HEADED=1` to watch it, or `EMPATHOS_SHOTS=<folder>` to keep its screenshots.
 - `test_04`: the Android app on the plugged-in tablet (or the `Pixel_4` emulator, started headless, when nothing is
-  plugged in). The app signs up through its screens, finds the therapist, books, gets the confirmation banner when
-  the test accepts, passes the pre-call check, waits in the waiting room, sees the therapist's video (the test joins
-  as a LiveKit participant), and rates the session after the test ends it. Needs Flutter (on PATH, or
+  plugged in). The app signs up through its screens, finds the therapist, requests a time, gets a banner when
+  the test accepts, pays (demo), passes the pre-call check, waits in the waiting room, sees the therapist's video (the test joins
+  as a LiveKit participant), and leaves a review after the test ends it. Needs Flutter (on PATH, or
   `FLUTTER_ROOT=E:\flutter`) and adb. Keep the tablet unlocked. The first run builds the app (several minutes).
   Set `EMPATHOS_APP_LOG=1` to see the app's output.
 - `test_05`: the journal on the tablet. The app accepts the privacy notice, writes an entry shared with the test
@@ -179,11 +188,18 @@ just as they will for the Android app. Your therapist account must be Verified w
 cd api
 .venv\Scripts\python -m scripts.sim_client book --therapist you@example.com --client "Sara M." --count 2 --note "Exam stress"
 .venv\Scripts\python -m scripts.sim_client list --therapist you@example.com
+.venv\Scripts\python -m scripts.sim_client pay --appointment <id>          # after you accept it in the portal
+.venv\Scripts\python -m scripts.sim_client pick --appointment <id> --n 1   # take the first time you offered
+.venv\Scripts\python -m scripts.sim_client decline --appointment <id>      # none of the offered times fit
 .venv\Scripts\python -m scripts.sim_client reschedule --appointment <id>
 .venv\Scripts\python -m scripts.sim_client cancel --appointment <id>
-.venv\Scripts\python -m scripts.sim_client history --therapist you@example.com --client "Sara M." --count 5
+.venv\Scripts\python -m scripts.sim_client withdraw --appointment <id>     # take back a request
+.venv\Scripts\python -m scripts.sim_client history --therapist you@example.com --client "Sara M." --count 12 --broken 1
 
-# try the session room now: a time starting in 5 minutes, booked; accept it in the portal, then
+# make 10 hours pass for one test booking, to see its deadlines and refund change
+.venv\Scripts\python -m scripts.sim_client pass-time --appointment <id> --hours 10
+
+# try the session room now: a time starting in 5 minutes, requested; accept it in the portal, pay, then join
 .venv\Scripts\python -m scripts.sim_client book --therapist you@example.com --client "Sara M." --in 5
 .venv\Scripts\python -m scripts.sim_client join --appointment <id>     # joins as the client (test camera + mic)
 
@@ -195,7 +211,17 @@ cd api
 .venv\Scripts\python -m scripts.sim_client cleanup     # removes every sim client, their bookings and shares
 ```
 
-`history` adds past completed sessions (marked `simulated: true`) so the dashboard chart has data.
+`history` adds past completed sessions (marked `simulated: true`) so the dashboard chart and the reliability
+score have data; `--broken 1` makes one of them a late cancellation.
+
+To see the portal as a therapist with a busy practice sees it, fill a **test** therapist's account. It must be Verified and
+published. This replaces its profile text and weekly hours. Run `add` again for fresh requests, because open ones close
+after 24 hours:
+
+```powershell
+.venv\Scripts\python -m scripts.demo_practice add you@example.com --name "Dr. Demo" --gender female
+.venv\Scripts\python -m scripts.demo_practice remove you@example.com   # the demo clients and their sessions; the profile stays
+```
 `--stressor` and `--event` write topics directly (shown as "Topics in this entry"); entries written in the app get
 theirs from Gemini.
 
@@ -212,8 +238,9 @@ require that claim for therapists and admins. Backup codes (10, single use) repl
 | M0 Foundations: shell, routing guards, API skeleton, rules | Done |
 | M1 Therapist onboarding: join, email verification, 2FA, credentials, status | Done |
 | M2 Admin console: queue, case review with evidence, decisions, suspend/restore, audit log | Done |
-| M3 Profile and availability: public profile, weekly hours → 28-day slots, time off, publish | Done |
-| M4 Appointments and dashboard: booking API, requests, accept/reject/cancel, in-person close-out, ticker, dashboard | Done |
+| M3 Profile and availability: public profile, session length and fee, weekly hours → 28-day slots, time off, publish | Done |
+| M4 Appointments and dashboard: booking API, requests, ticker, dashboard | Done |
+| Booking policy V2: offers, payment (demo), refunds, reschedule requests, reliability score and suspensions, reviews | Done |
 | M5 Video sessions (LiveKit): pre-call check, join window, two-person room, attendance from LiveKit, end session, no-shows | Done |
 | M6 Notebook: notebooks list and search, encrypted pages (TipTap), autosave, finalize and addenda, follow-ups, pinned summary, templates | Done |
 | M7 Shared records: clients, shared journals (read-only), demo trends, recent shares on the dashboard | Done |
@@ -226,12 +253,12 @@ Android app's analysis exists. Guidance is a later milestone.
 | Part | Status |
 | --- | --- |
 | Sign up and sign in (role `user`; therapist and admin emails sent to the portal), password reset | Done |
-| M10.1 Find a therapist: verified and published only, badge, search, concern chips, next open time | Done |
-| A14 Therapist profile and M10.2 booking: week strip, live slots, video or in person, note, reschedule | Done |
-| M10.3 My appointments and A15 details: Upcoming and Past, Join window, change or cancel until the start | Done |
-| A17 pre-call check, A18 waiting room, M17 video call (LiveKit), A19 rating | Done |
+| M10.1 Find a therapist: verified and published only, badge, search, filters, sorting, reviews, sessions kept | Done |
+| A14 Therapist profile and M10.2 booking: month calendar, live slots, note, how booking works | Done |
+| M10.3 My sessions and A15 details: 3 steps, offered times, demo payment, reschedule, cancel with the exact refund | Done |
+| A17 pre-call check, A18 waiting room, M17 video call (LiveKit), A19 review | Done |
 | In-app notifications: bell, list, banner when one arrives | Done (push later) |
-| Home: next appointment, Find a therapist, My appointments and Journal tiles | Done |
+| Bottom bar (Home, Journal, Therapists, Me) and Home with the next session | Done |
 | A10 Journal: privacy notice, list, search, write, edit, delete, offline with "Waiting to upload" | Done |
 | Journal topics from Gemini (stressors and events), "Based on an earlier version" after edits | Done |
 | A16 Sharing: share switch per entry, Sharing screen, stop and share again; A12 Journal insights | Done |

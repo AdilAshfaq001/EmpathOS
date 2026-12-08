@@ -182,10 +182,12 @@ class FakeQuery:
         self._filters = filters or []
         self._orders = orders or []
         self._limit = limit_n
+        self._fields = None  # select(): only these come back
         self._group = group  # a collection-group query: every collection with this id
 
     def _clone(self, **kw):
         q = FakeQuery(self._store, self._path, list(self._filters), list(self._orders), self._limit, self._group)
+        q._fields = self._fields
         for k, v in kw.items():
             setattr(q, k, v)
         return q
@@ -200,6 +202,9 @@ class FakeQuery:
 
     def limit(self, n):
         return self._clone(_limit=n)
+
+    def select(self, fields):
+        return self._clone(_fields=set(fields))
 
     @staticmethod
     def _match(data, doc_id, field, op, value):
@@ -255,7 +260,10 @@ class FakeQuery:
     def stream(self, transaction=None):
         if transaction is not None:
             transaction._note_read()
-        return iter(self._results())
+        rows = self._results()
+        if self._fields is not None:
+            rows = [FakeSnapshot(s.reference, {k: v for k, v in s.to_dict().items() if k in self._fields}) for s in rows]
+        return iter(rows)
 
     def get(self, transaction=None):
         return list(self.stream(transaction))

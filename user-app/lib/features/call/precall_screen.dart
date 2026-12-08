@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../../ui/format.dart';
+import '../../ui/icons.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import 'call_screen.dart';
@@ -133,7 +134,7 @@ class _PreCallScreenState extends ConsumerState<PreCallScreen> {
         children: [
           FilledButton.icon(
             onPressed: join.canJoin && noticeOk && _noticeAccepted != null && !_joining ? () => _join(a) : null,
-            icon: const Icon(Icons.videocam_outlined),
+            icon: const AppIcon(Ic.video, size: 18),
             label: Text(join.kind == JoinKind.rejoin ? 'Rejoin call' : 'Join call'),
           ),
           const SizedBox(height: 6),
@@ -158,7 +159,7 @@ class _PreCallScreenState extends ConsumerState<PreCallScreen> {
                   bottom: 12,
                   child: Pill(
                     _camera ? 'Camera on' : 'Camera off',
-                    icon: _camera ? Icons.videocam_outlined : Icons.videocam_off_outlined,
+                    icon: _camera ? Ic.video : Ic.videoOff,
                   ),
                 ),
               ],
@@ -171,15 +172,15 @@ class _PreCallScreenState extends ConsumerState<PreCallScreen> {
             children: [
               SwitchListTile(
                 secondary: Icon(_mic ? Icons.mic_none : Icons.mic_off_outlined),
-                title: const Text('Microphone'),
+                title: const Text('Microphone', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
                 subtitle: _mic ? _LevelMeter(level: _preview.level) : const Text('Off'),
                 value: _mic,
                 onChanged: micDenied ? null : _setMic,
               ),
               const Divider(height: 1),
               SwitchListTile(
-                secondary: Icon(_camera ? Icons.videocam_outlined : Icons.videocam_off_outlined),
-                title: const Text('Camera'),
+                secondary: AppIcon(_camera ? Ic.video : Ic.videoOff),
+                title: const Text('Camera', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
                 subtitle: Text(_camera ? 'Front camera' : 'Join with the camera off'),
                 value: _camera,
                 onChanged: camDenied ? null : _setCamera,
@@ -202,18 +203,20 @@ class _PreCallScreenState extends ConsumerState<PreCallScreen> {
         const Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.lock_outline, size: 18, color: AppColors.okFg),
+            AppIcon(Ic.lock, size: 18, color: AppColors.okFg),
             SizedBox(width: 6),
             Text('This call is not recorded', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.okFg)),
           ],
         ),
         if (_noticeAccepted == false)
-          CheckboxListTile(
-            key: const ValueKey('call-notice'),
-            value: _ack,
-            onChanged: (v) => setState(() => _ack = v ?? false),
-            controlAffinity: ListTileControlAffinity.leading,
-            title: const Text('I understand this call is not recorded. Only the times we join and leave are kept.'),
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: CheckRow(
+              'I understand this call is not recorded. Only the times we join and leave are kept.',
+              key: const ValueKey('call-notice'),
+              value: _ack,
+              onChanged: (v) => setState(() => _ack = v),
+            ),
           ),
         if (!join.canJoin) ...[
           const SizedBox(height: 10),

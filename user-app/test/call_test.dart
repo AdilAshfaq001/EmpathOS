@@ -172,7 +172,7 @@ void main() {
           {'appointmentId': 'a1', 'kind': 'soon', 'mode': 'online', 'with': 'Dr. Ayesha Khan', 'when': 'Thu 3 Dec · 4:05 PM'}));
       await tester.pump();
       await tester.pump();
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byKey(const ValueKey('banner')), findsNothing);
       expect(app.notificationsRepo.read, isEmpty);
     });
 
@@ -280,15 +280,86 @@ void main() {
       await app.open(tester, '/appointments/a1/rate');
       expect(find.text('How did the session feel?'), findsOneWidget);
       expect(enabled(tester, 'Submit'), isFalse);
+      expect(find.textContaining('Your name is never shown.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Listened with care.');
       await tester.tap(find.byTooltip('4 stars'));
       await tester.pump();
       expect(find.text('Very helpful'), findsOneWidget);
       await tester.tap(button('Submit'));
       await tester.pumpAndSettle();
-      expect(app.appointmentsRepo.calls, ['rate a1 4']);
+      expect(app.appointmentsRepo.calls, ['rate a1 4 "Listened with care."']);
       expect(app.location(tester), '/appointments/a1');
-      expect(find.text('Thanks for your rating.'), findsOneWidget);
-      expect(find.text('Session completed. You rated it 4 stars.'), findsOneWidget);
+      expect(find.text('Thanks for your review.'), findsOneWidget);
+      expect(find.text('You gave it 4 stars.'), findsOneWidget);
+    });
+
+    group('a session that ended early', () {
+      final early = copy(
+        done,
+        earlyEnd: EarlyEnd(
+          state: 'asked',
+          minutes: 20,
+          refund: 1200,
+          answerBy: testNow.add(const Duration(hours: 23)),
+        ),
+      );
+
+      testWidgets('asks first; yes leads to the review', (tester) async {
+        final app = TestApp(appointments: [early]);
+        await app.open(tester, '/appointments/a1/rate');
+        expect(find.text('Your session ended 20 min early'), findsOneWidget);
+        expect(find.textContaining('you get Rs 1,200 back'), findsOneWidget);
+        expect(find.byTooltip('5 stars'), findsNothing);
+        await tester.tap(button('Yes, I agreed'));
+        await tester.pumpAndSettle();
+        expect(app.appointmentsRepo.calls, ['early-end a1 true']);
+        expect(find.text('How did the session feel?'), findsOneWidget);
+      });
+
+      testWidgets('no shows the refund first, and can be taken back', (tester) async {
+        final app = TestApp(appointments: [early]);
+        await app.open(tester, '/appointments/a1/rate');
+        await tester.tap(button("No, I didn't"));
+        await tester.pumpAndSettle();
+        expect(find.textContaining("We'll refund Rs 1,200"), findsOneWidget);
+        await tester.tap(button('Go back'));
+        await tester.pumpAndSettle();
+        expect(app.appointmentsRepo.calls, isEmpty);
+        await tester.tap(button("No, I didn't"));
+        await tester.pumpAndSettle();
+        await tester.tap(button("I didn't agree"));
+        await tester.pumpAndSettle();
+        expect(app.appointmentsRepo.calls, ['early-end a1 false']);
+        await tester.tap(find.text('Skip'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining("It ended 20 min early and you didn't agree. Rs 1,200 is refunded"), findsOneWidget);
+      });
+
+      testWidgets('a refused answer shows why', (tester) async {
+        final app = TestApp(appointments: [early]);
+        app.appointmentsRepo.failNext = const ApiError(409, 'This has already been settled.');
+        await app.open(tester, '/appointments/a1/rate');
+        await tester.tap(button('Yes, I agreed'));
+        await tester.pumpAndSettle();
+        expect(find.text('This has already been settled.'), findsOneWidget);
+      });
+
+      testWidgets('waits for the client in My sessions and opens the question', (tester) async {
+        final app = TestApp(appointments: [early]);
+        await app.open(tester, '/appointments');
+        await tester.tap(find.text('Ended early'));
+        await tester.pumpAndSettle();
+        expect(find.text('23 hrs left'), findsOneWidget);
+        await tester.tap(button('Answer'));
+        await tester.pumpAndSettle();
+        expect(app.location(tester), '/appointments/a1/rate');
+      });
+
+      testWidgets('after the 24 hrs it is an ordinary review', (tester) async {
+        final late = copy(done, earlyEnd: EarlyEnd(state: 'asked', minutes: 20, answerBy: testNow));
+        await TestApp(appointments: [late]).open(tester, '/appointments/a1/rate');
+        expect(find.text('How did the session feel?'), findsOneWidget);
+      });
     });
 
     testWidgets('rating is optional', (tester) async {
@@ -298,7 +369,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(app.appointmentsRepo.calls, isEmpty);
       expect(app.location(tester), '/appointments/a1');
-      expect(find.text('Rate this session'), findsOneWidget);
+      expect(find.text('Leave a review'), findsOneWidget);
     });
 
     testWidgets('a session already rated shows the rating', (tester) async {

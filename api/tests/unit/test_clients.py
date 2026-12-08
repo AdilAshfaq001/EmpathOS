@@ -25,7 +25,7 @@ def _share(w, uid, tid, item_type, ref="all", days_ago=0, revoked=False):
 def setup(world):
     tid, ttok = world.therapist()
     uid, utok = world.client("Sara M.")
-    aid, nid = world.book_and_accept(tid, ttok, utok, world.now() + timedelta(days=2))
+    aid, nid = world.book(tid, ttok, utok, world.now() + timedelta(days=2))
     _journal(world, uid, "j1", "I thought it would go worse than it did. Still tired.", "After the mock exam")
     _journal(world, uid, "j2", "Ammi called and I pretended everything was fine.", "Missing home", days_ago=9)
     _journal(world, uid, "j3", "Private entry I never shared.", "Private")
@@ -141,3 +141,26 @@ def test_untitled_entries_get_a_title_from_text(world, setup):
     _share(world, uid, tid, "journal", "j4")
     r = world.api.get(f"/clients/{uid}/journals/j4", headers=world.h(ttok)).json()
     assert r["title"] == "one two three four five six…"
+
+
+def test_a_revoked_sign_in_or_a_suspension_still_stops_every_read(world, setup):
+    """The sign-in check and the account are read at the same time; both must pass."""
+    tid, ttok, uid, utok, aid, nid = setup
+    paths = ("/clients", f"/clients/{uid}", f"/notebooks/{nid}", f"/notebooks/{nid}/pages/{aid}", "/therapists/me/reliability")
+    codes = lambda: {world.api.get(x, headers=world.h(ttok)).status_code for x in paths}
+    assert codes() == {200}
+    world.db.document(f"therapists/{tid}").update({"verificationStatus": "Suspended"})
+    assert codes() == {403}
+    world.db.document(f"therapists/{tid}").update({"verificationStatus": "Verified"})
+    world.auth.users[tid].tokens_valid_after_timestamp = world.now().timestamp() + 60
+    assert codes() == {401}
+
+
+def test_detail_has_only_this_therapists_sessions_with_the_client(world, setup):
+    tid, ttok, uid, utok, aid, nid = setup
+    other, otok = world.therapist()
+    world.book(other, otok, utok, world.now() + timedelta(days=4))
+    d = world.api.get(f"/clients/{uid}", headers=world.h(ttok)).json()
+    assert [s["id"] for s in d["sessionsList"]] == [aid]
+    assert world.api.get(f"/notebooks/{nid}", headers=world.h(otok)).status_code == 404
+    assert world.api.get(f"/notebooks/{nid}/pages/{aid}", headers=world.h(otok)).status_code == 404

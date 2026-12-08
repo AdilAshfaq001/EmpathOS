@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from . import appointments as appointments_logic
-from . import topics
+from . import reliability, topics
 from .routers import admin, appointments, auth_mfa, clients, journals, notebooks, profile, therapists, users, voice, webhooks
 
 log = logging.getLogger("empathos")
@@ -28,6 +28,8 @@ async def lifespan(app: FastAPI):
                           max_instances=1, coalesce=True)
         scheduler.add_job(appointments_logic.send_reminders, "interval", minutes=5, id="reminders",
                           max_instances=1, coalesce=True)
+        scheduler.add_job(reliability.refresh_all, "cron", hour=0, minute=30, id="reliability",
+                          misfire_grace_time=3600, coalesce=True)
         scheduler.add_job(topics.sweep, "interval", minutes=get_settings().journal_sweep_minutes, id="journal_topics",
                           max_instances=1, coalesce=True)
         scheduler.start()

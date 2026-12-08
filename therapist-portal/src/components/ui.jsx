@@ -60,6 +60,17 @@ export function Chip({ tone = '', children }) {
   return <span className={`chip ${tone}`}>{children}</span>
 }
 
+/** One number in a row of cards (`.tiles`). */
+export function Tile({ n, label, sub }) {
+  return (
+    <div>
+      <strong>{n}</strong>
+      <span>{label}</span>
+      {sub && <small>{sub}</small>}
+    </div>
+  )
+}
+
 export function Badge({ children }) {
   return (
     <span className="vb">
@@ -130,10 +141,10 @@ export function Timeline({ steps, horizontal }) {
   )
 }
 
-export function Modal({ title, onClose, children }) {
+export function Modal({ title, onClose, wide, children }) {
   return (
     <div className="mdl" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="mbox">
+      <div className={`mbox${wide ? ' wide' : ''}`}>
         <div className="pnh">
           <h3>{title}</h3>
           <button className="ib" onClick={onClose} aria-label="Close">

@@ -4,6 +4,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
+import { clearCached } from '../lib/useCached'
 
 vi.mock('firebase/app', () => ({ initializeApp: vi.fn(() => ({})) }))
 vi.mock('firebase/auth', () => ({
@@ -43,4 +44,5 @@ if (!window.HTMLMediaElement.prototype.play || !window.HTMLMediaElement.prototyp
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  clearCached()
 })

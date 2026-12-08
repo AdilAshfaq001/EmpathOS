@@ -25,12 +25,12 @@ void main() {
       await tester.tap(find.byTooltip('Notifications, 2 unread'));
       await tester.pumpAndSettle();
       expect(app.location(tester), '/notifications');
-      expect(find.text('Dr. Ayesha Khan confirmed your session on Fri 4 Dec · 5:00 PM.'), findsOneWidget);
+      expect(find.text('Dr. Ayesha Khan accepted your request on Fri 4 Dec · 5:00 PM. Pay to book it.'), findsOneWidget);
       expect(find.text('Reminder: your session with Dr. Ayesha Khan is on Fri 4 Dec · 5:00 PM.'), findsOneWidget);
-      expect(find.text("Your request on Tue 1 Dec · 5:00 PM wasn't accepted."), findsOneWidget);
+      expect(find.text("Your therapist couldn't take your request on Tue 1 Dec · 5:00 PM. Nothing was charged."), findsOneWidget);
       expect(find.text('5 min ago'), findsNWidgets(3));
 
-      await tester.tap(find.text('Dr. Ayesha Khan confirmed your session on Fri 4 Dec · 5:00 PM.'));
+      await tester.tap(find.text('Dr. Ayesha Khan accepted your request on Fri 4 Dec · 5:00 PM. Pay to book it.'));
       await tester.pumpAndSettle();
       expect(app.notificationsRepo.read, ['n1']);
       expect(app.location(tester), '/appointments/a1');
@@ -43,7 +43,7 @@ void main() {
     testWidgets('a read notification is not marked again', (tester) async {
       final app = TestApp(notifications: [oldOne]);
       await app.open(tester, '/notifications');
-      await tester.tap(find.text("Your request on Tue 1 Dec · 5:00 PM wasn't accepted."));
+      await tester.tap(find.text("Your therapist couldn't take your request on Tue 1 Dec · 5:00 PM. Nothing was charged."));
       await tester.pumpAndSettle();
       expect(app.notificationsRepo.read, isEmpty);
       expect(app.location(tester), '/appointments/a0');
@@ -51,20 +51,20 @@ void main() {
 
     testWidgets('none yet', (tester) async {
       await TestApp().open(tester, '/notifications');
-      expect(find.text('No notifications yet.'), findsOneWidget);
+      expect(find.text('No notifications yet'), findsOneWidget);
       expect(find.byTooltip('Notifications'), findsNothing); // the bell is on Home
     });
 
-    testWidgets('one that arrives while the app is open shows a banner; View opens it', (tester) async {
+    testWidgets('one that arrives while the app is open shows a banner; tapping opens it', (tester) async {
       final app = TestApp(appointments: [a1], notifications: [oldOne, reminder]);
       await app.open(tester, '/');
-      expect(find.byType(SnackBar), findsNothing); // older ones never pop up
+      expect(find.byKey(const ValueKey('banner')), findsNothing); // older ones never pop up
 
       app.notificationsRepo.arrive(accepted);
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(SnackBar, 'Dr. Ayesha Khan confirmed your session on Fri 4 Dec · 5:00 PM.'),
+      expect(find.text('Dr. Ayesha Khan accepted your request on Fri 4 Dec · 5:00 PM. Pay to book it.'),
           findsOneWidget);
-      await tester.tap(find.text('View'));
+      await tester.tap(find.byKey(const ValueKey('banner')));
       await tester.pumpAndSettle();
       expect(app.notificationsRepo.read, ['n1']);
       expect(app.location(tester), '/appointments/a1');
@@ -76,17 +76,26 @@ void main() {
       await app.open(tester, '/appointments/a1');
       app.notificationsRepo.arrive(accepted);
       await tester.pumpAndSettle();
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byKey(const ValueKey('banner')), findsNothing);
       expect(app.notificationsRepo.read, ['n1']);
     });
 
-    testWidgets("a banner sits above the page's pinned action instead of covering it", (tester) async {
+    testWidgets("a banner sits at the top, can be closed, and goes away by itself", (tester) async {
       final app = TestApp(appointments: [a1], notifications: [oldOne]);
       await app.open(tester, '/therapists/t1');
       app.notificationsRepo.arrive(accepted);
       await tester.pumpAndSettle();
-      final banner = tester.getRect(find.byType(SnackBar));
-      expect(banner.bottom, lessThanOrEqualTo(tester.getRect(button('See available times')).top));
+      expect(tester.getRect(find.byKey(const ValueKey('banner'))).bottom, lessThan(200));
+      await tester.tap(find.byKey(const ValueKey('banner-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('banner')), findsNothing);
+      expect(app.location(tester), '/therapists/t1');
+
+      app.notificationsRepo.arrive(reminder);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('banner')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 7));
+      expect(find.byKey(const ValueKey('banner')), findsNothing);
     });
   });
 
@@ -172,7 +181,7 @@ void main() {
     testWidgets('sign out returns to the welcome screen', (tester) async {
       final app = TestApp();
       await app.open(tester, '/');
-      await tester.tap(find.byTooltip('Menu'));
+      await tester.tap(find.text('Me'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sign out'));
       await tester.pumpAndSettle();

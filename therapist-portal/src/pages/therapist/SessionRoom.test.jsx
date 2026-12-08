@@ -108,7 +108,6 @@ function appt(over = {}) {
     therapistId: 't1',
     userId: 'u1',
     userDisplayName: 'Sara M.',
-    mode: 'online',
     status: 'Ready',
     sessionNumber: 2,
     start: new Date(now - min),
@@ -125,8 +124,7 @@ function serve({ join, end } = {}) {
         (() => ({ url: 'wss://lk.test', token: 'tok-1', room: 'appt-a1', identity: 'therapist-t1', side: 'therapist', otherIdentity: 'user-u1', otherName: 'Sara M.', status: 'Ready' })),
     ],
     ['POST /appointments/:aid/presence', () => ({ status: 'In progress' })],
-    ['POST /appointments/:aid/end', end || (() => ({ status: 'Completed', roomClosed: true }))],
-    ['POST /appointments/:aid/complete', () => ({ status: 'Completed' })],
+    ['POST /appointments/:aid/end', end || (() => ({ status: 'Completed', roomClosed: true, early: 49 }))],
     [
       'GET /notebooks/:nid',
       () => ({
@@ -216,8 +214,10 @@ describe('session room (M18)', () => {
 
     await user.click(screen.getByRole('button', { name: 'End session' }))
     const dialog = screen.getByRole('dialog', { name: 'End the session?' })
+    expect(within(dialog).getByText(/will be asked if they agreed to end early/)).toHaveTextContent('counts as 1 broken session')
     await user.click(within(dialog).getByRole('button', { name: 'End session' }))
     expect(await screen.findByText('Session ended')).toBeInTheDocument()
+    expect(screen.getByText(/It ended 49 min early/)).toBeInTheDocument()
     expect(calls.some((c) => c.path === '/appointments/a1/end')).toBe(true)
     expect(room.state).toBe('disconnected')
   })
@@ -290,13 +290,10 @@ describe('session room (M18)', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: 'This session' })).toBeInTheDocument())
   })
 
-  it('has no video for in-person sessions, only notes and Mark completed', async () => {
-    const calls = serve()
-    const user = userEvent.setup()
-    renderRoom(appt({ mode: 'in_person', status: 'Confirmed', start: new Date(Date.now() - 5 * min) }))
-    expect(screen.getByText('In-person session')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'No-show' })).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: 'Mark completed' }))
-    await waitFor(() => expect(calls.some((c) => c.path === '/appointments/a1/complete')).toBe(true))
+  it('cannot be joined before the client has paid', () => {
+    serve()
+    renderRoom(appt({ status: 'Accepted' }))
+    expect(screen.getByText(/hasn't paid yet/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Join/ })).not.toBeInTheDocument()
   })
 })

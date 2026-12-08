@@ -2,39 +2,30 @@ import { useEffect, useMemo, useState } from 'react'
 import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore'
 import { db } from '../../firebase'
 import { PageHeader } from '../../components/AppShell'
+import { RulesModal } from '../../components/BookingRules'
 import Icon from '../../components/Icon'
 import TagInput from '../../components/TagInput'
+import WeekHours from '../../components/WeekHours'
 import { Alert, Avatar, Badge, Button, Chip, Field, Modal, Panel } from '../../components/ui'
 import { api } from '../../lib/api'
+import { agreedToRules, rupees } from '../../lib/appointments'
 import { PROFESSION, toDate } from '../../lib/format'
+import { DAYS, dayIssue } from '../../lib/hours'
 import { useSession } from '../../auth/session'
 
-const DAYS = [
-  ['mon', 'Mon'],
-  ['tue', 'Tue'],
-  ['wed', 'Wed'],
-  ['thu', 'Thu'],
-  ['fri', 'Fri'],
-  ['sat', 'Sat'],
-  ['sun', 'Sun'],
-]
-const MODES = { online: 'Video', in_person: 'In person', both: 'Video or in person' }
 const SPECIALTIES = ['Anxiety', 'Stress', 'Exam stress', 'Sleep', 'Low mood', 'Relationships', 'Grief', 'Family', 'Work stress', 'Self-esteem']
 const LANGUAGES = ['English', 'Urdu', 'Punjabi', 'Sindhi', 'Pashto']
+const GENDERS = [['female', 'Woman'], ['male', 'Man'], ['unspecified', 'Prefer not to say']]
 const TZ = 'Asia/Karachi'
+const BAND_TONE = { green: 'ok', orange: 'wait', red: 'dng' }
 
-const toMin = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3))
-const toHM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-const fmtHM = (hm) => {
-  const [h, m] = hm.split(':').map(Number)
-  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
-}
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
 
 function initialProfile(t) {
   const p = t.profile || {}
   return {
     title: p.title || PROFESSION[t.profession]?.label || '',
+    gender: p.gender || '',
     // numbers kept as strings so the form compares equal to what was saved
     yearsExperience: p.yearsExperience != null ? String(p.yearsExperience) : '',
     about: p.about || '',
@@ -42,7 +33,6 @@ function initialProfile(t) {
     languages: p.languages || ['English'],
     sessionFee: p.sessionFee != null ? String(p.sessionFee) : '',
     city: p.city || '',
-    clinicAddress: p.clinicAddress || '',
   }
 }
 
@@ -52,7 +42,7 @@ function initialSchedule(t) {
     sessionMinutes: s.sessionMinutes || 50,
     bufferMinutes: s.bufferMinutes ?? 10,
     weekly: Object.fromEntries(
-      DAYS.map(([d]) => [d, (s.weekly?.[d] || []).map((r) => ({ start: r.start, end: r.end, mode: r.mode }))]),
+      DAYS.map(([d]) => [d, (s.weekly?.[d] || []).map((r) => ({ start: r.start, end: r.end }))]),
     ),
     timeOff: (s.timeOff || []).map((x) => ({ from: x.from, to: x.to })),
   }
@@ -65,7 +55,7 @@ function canonSchedule(s) {
     sessionMinutes: Number(s.sessionMinutes),
     bufferMinutes: Number(s.bufferMinutes),
     weekly: DAYS.map(([d]) =>
-      [...s.weekly[d]].map((r) => [r.start, r.end, r.mode]).sort((a, b) => a[0].localeCompare(b[0])),
+      [...s.weekly[d]].map((r) => [r.start, r.end]).sort((a, b) => a[0].localeCompare(b[0])),
     ),
     timeOff: s.timeOff.map((x) => [x.from, x.to]),
   })
@@ -74,13 +64,13 @@ function canonSchedule(s) {
 function canonProfile(p) {
   return JSON.stringify([
     p.title.trim(),
+    p.gender,
     String(p.yearsExperience).trim(),
     p.about.trim(),
     p.specialties,
     p.languages,
     String(p.sessionFee).trim(),
     p.city.trim(),
-    p.clinicAddress.trim(),
   ])
 }
 
@@ -88,13 +78,12 @@ function canonProfile(p) {
 function missingForPublish(p, s) {
   const out = []
   if (p.title.trim().length < 3) out.push('A title')
+  if (!p.gender) out.push('An answer for gender')
   if (p.about.trim().length < 40) out.push('An About section (40+ characters)')
   if (!p.specialties.length) out.push('At least one specialty')
   if (!p.languages.length) out.push('At least one language')
-  const ranges = DAYS.flatMap(([d]) => s.weekly[d])
-  if (!ranges.length) out.push('Weekly availability')
-  if (ranges.some((r) => r.mode !== 'online') && !(p.city.trim() && p.clinicAddress.trim()))
-    out.push('City and clinic address (you offer in-person sessions)')
+  if (!Number(p.sessionFee)) out.push('A session fee')
+  if (!DAYS.some(([d]) => s.weekly[d].length)) out.push('Weekly availability')
   return out
 }
 
@@ -116,6 +105,15 @@ function ProfileForm({ therapist, value, onChange, onSave, saving, dirty, msg })
       <div className="g2">
         <Field label="Title" value={value.title} onChange={set('title')} maxLength={60} placeholder={info.label} />
         <Field label="Years of experience" type="number" min="0" max="60" value={value.yearsExperience} onChange={set('yearsExperience')} />
+        <label className="fld">
+          <span>Gender</span>
+          <select className="inp" value={value.gender} onChange={set('gender')}>
+            {!value.gender && <option value="">Choose…</option>}
+            {GENDERS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
+          <small>Clients can choose to see only women or men.</small>
+        </label>
+        <Field label="City (optional)" value={value.city} onChange={set('city')} maxLength={60} placeholder="Lahore" />
       </div>
       <Field
         label="About"
@@ -130,17 +128,13 @@ function ProfileForm({ therapist, value, onChange, onSave, saving, dirty, msg })
       <TagInput label="Specialties" value={value.specialties} onChange={(v) => onChange({ ...value, specialties: v })} suggestions={SPECIALTIES} max={8} placeholder="Type and press Enter" />
       <TagInput label="Languages" value={value.languages} onChange={(v) => onChange({ ...value, languages: v })} suggestions={LANGUAGES} max={6} />
       <Field
-        label="Session fee (Rs, optional)"
+        label="Session fee (Rs)"
         type="number"
-        min="0"
+        min="1"
         value={value.sessionFee}
         onChange={set('sessionFee')}
-        hint="Shown to clients for information. EmpathOS doesn't take payments."
+        hint="Clients pay this in the app to book. A new fee only applies to new requests."
       />
-      <div className="g2">
-        <Field label="City" value={value.city} onChange={set('city')} maxLength={60} placeholder="Lahore" />
-        <Field label="Clinic address" value={value.clinicAddress} onChange={set('clinicAddress')} maxLength={200} hint="Only needed for in-person sessions." />
-      </div>
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
       <div className="rowb end">
         <Button busy={saving} disabled={!dirty} onClick={onSave}>Save profile</Button>
@@ -150,62 +144,15 @@ function ProfileForm({ therapist, value, onChange, onSave, saving, dirty, msg })
 }
 
 /* ------------------------------------------------------------------ weekly availability */
-function DayRow({ label, ranges, onChange, sessionMinutes }) {
-  function add() {
-    const last = ranges[ranges.length - 1]
-    const start = last ? Math.min(toMin(last.end), 22 * 60) : 9 * 60
-    const end = Math.min(start + 3 * 60, 23 * 60 + 55)
-    if (end - start < sessionMinutes) return
-    onChange([...ranges, { start: toHM(start), end: toHM(end), mode: last?.mode || 'online' }])
-  }
-  const upd = (i, k, v) => onChange(ranges.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
-  return (
-    <div className="avr">
-      <strong>{label}</strong>
-      <div className="f1">
-        {ranges.length === 0 && <small className="mu">Not available</small>}
-        {ranges.map((r, i) => (
-          <div className="rng" key={i}>
-            <input type="time" step="300" className="inp" value={r.start} aria-label={`${label} start`} onChange={(e) => upd(i, 'start', e.target.value)} />
-            <span className="mu">to</span>
-            <input type="time" step="300" className="inp" value={r.end} aria-label={`${label} end`} onChange={(e) => upd(i, 'end', e.target.value)} />
-            <select className="inp" value={r.mode} aria-label={`${label} session type`} onChange={(e) => upd(i, 'mode', e.target.value)}>
-              {Object.entries(MODES).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
-              ))}
-            </select>
-            <button type="button" className="ib" aria-label="Remove" onClick={() => onChange(ranges.filter((_, j) => j !== i))}>
-              <Icon name="x" size={16} />
-            </button>
-          </div>
-        ))}
-      </div>
-      <button type="button" className="ib" title={`Add hours on ${label}`} aria-label={`Add hours on ${label}`} onClick={add}>
-        <Icon name="plus" size={18} />
-      </button>
-    </div>
-  )
-}
-
 function localIssues(s) {
-  for (const [d, label] of DAYS) {
-    const rs = [...s.weekly[d]].sort((a, b) => a.start.localeCompare(b.start))
-    for (const r of rs) {
-      if (!r.start || !r.end) return `${label}: fill in both times.`
-      if (toMin(r.end) - toMin(r.start) < s.sessionMinutes) return `${label} ${fmtHM(r.start)}: too short for a ${s.sessionMinutes}-minute session.`
-    }
-    for (let i = 1; i < rs.length; i++) if (rs[i].start < rs[i - 1].end) return `${label}: time ranges overlap.`
-  }
+  const bad = DAYS.find(([d]) => dayIssue(s.weekly[d], s.sessionMinutes))
+  if (bad) return `Check the hours on ${bad[1]}.`
   for (const t of s.timeOff) if (!t.from || !t.to || t.to < t.from) return 'Time off: the end date must be on or after the start date.'
   return ''
 }
 
 function ScheduleForm({ value, onChange, onSave, saving, dirty, msg }) {
   const issue = localIssues(value)
-  const setDay = (d) => (ranges) => onChange({ ...value, weekly: { ...value.weekly, [d]: ranges } })
-  const copyMonday = () =>
-    onChange({ ...value, weekly: { ...value.weekly, ...Object.fromEntries(['tue', 'wed', 'thu', 'fri'].map((d) => [d, value.weekly.mon.map((r) => ({ ...r }))])) } })
-
   return (
     <Panel title="Weekly availability" right={dirty ? <Chip tone="wait">Unsaved changes</Chip> : null}>
       <div className="g2">
@@ -222,14 +169,7 @@ function ScheduleForm({ value, onChange, onSave, saving, dirty, msg }) {
           </select>
         </label>
       </div>
-      <div className="av">
-        {DAYS.map(([d, label]) => (
-          <DayRow key={d} label={label} ranges={value.weekly[d]} onChange={setDay(d)} sessionMinutes={value.sessionMinutes} />
-        ))}
-      </div>
-      {value.weekly.mon.length > 0 && (
-        <button type="button" className="lnk left sm" onClick={copyMonday}>Copy Monday's hours to Tuesday–Friday</button>
-      )}
+      <WeekHours weekly={value.weekly} onChange={(weekly) => onChange({ ...value, weekly })} session={value.sessionMinutes} buffer={value.bufferMinutes} />
 
       <div className="fld">
         <span>Time off</span>
@@ -280,8 +220,8 @@ export function UpcomingSlots({ uid }) {
     return [...m.values()].slice(0, 7)
   }, [slots])
 
-  // Slots are public, so a booked one only says `booked` (old slots: `bookedBy`).
-  const isBooked = (s) => s.booked === true || s.bookedBy != null
+  // Slots are public, so a booked one only says `booked`, never by whom.
+  const isBooked = (s) => s.booked === true
   const free = (slots || []).filter((s) => !isBooked(s)).length
   return (
     <Panel title="Next 7 days" right={slots && <small className="mu">{free} open slot{free === 1 ? '' : 's'} in the next 4 weeks</small>}>
@@ -294,9 +234,8 @@ export function UpcomingSlots({ uid }) {
               <strong>{d.label}</strong>
               <div className="chips">
                 {d.items.map((s) => (
-                  <span key={s.id} className={`slot${isBooked(s) ? ' booked' : ''}`} title={isBooked(s) ? 'Booked' : MODES[s.mode]}>
+                  <span key={s.id} className={`slot${isBooked(s) ? ' booked' : ''}`} title={isBooked(s) ? 'Booked or held for a client' : 'Open'}>
                     {s.time}
-                    {s.mode !== 'online' && <Icon name="home" size={12} />}
                   </span>
                 ))}
               </div>
@@ -304,16 +243,45 @@ export function UpcomingSlots({ uid }) {
           ))}
         </div>
       )}
-      <small className="hint">Clients see these times in the app. A house icon means in person is possible.</small>
+      <small className="hint">Clients see the open times in the app. Crossed-out ones are booked or held for a client.</small>
     </Panel>
   )
 }
 
 /* ------------------------------------------------------------------ preview */
+function Stars({ n }) {
+  return <span className="stars" role="img" aria-label={`${n} of 5 stars`}>{'★'.repeat(n)}<i>{'★'.repeat(5 - n)}</i></span>
+}
+
+function Reviews({ therapist }) {
+  const [rows, setRows] = useState([])
+  const r = therapist.reviews
+  useEffect(() => {
+    const q = query(collection(db, 'therapists', therapist.id, 'reviews'), orderBy('month', 'desc'), limit(20))
+    return onSnapshot(q, (snap) => setRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), () => {})
+  }, [therapist.id])
+  const written = rows.filter((x) => x.text).slice(0, 3)
+  return (
+    <div className="pca">
+      <strong>Reviews</strong>
+      <p>{r?.count ? `${r.average} of 5 from ${r.count} review${r.count === 1 ? '' : 's'}` : 'No reviews yet'}</p>
+      {written.map((x) => (
+        <div key={x.id} className="rvw">
+          <Stars n={x.stars} />
+          <p>{x.text}</p>
+          <small>
+            Verified client, name hidden ·{' '}
+            {new Date(`${x.month}-15T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })}
+          </small>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function Preview({ therapist, profile, schedule, onClose }) {
   const info = PROFESSION[therapist.profession] || {}
-  const modes = new Set(DAYS.flatMap(([d]) => schedule.weekly[d].map((r) => r.mode)))
-  const modeText = modes.has('both') || (modes.has('online') && modes.has('in_person')) ? 'video or in person' : modes.has('in_person') ? 'in person' : 'video'
+  const rel = therapist.reliability
   return (
     <Modal title="How clients see your profile" onClose={onClose}>
       <div className="phone">
@@ -323,10 +291,10 @@ function Preview({ therapist, profile, schedule, onClose }) {
           <small>{profile.title}{profile.yearsExperience !== '' ? ` · ${profile.yearsExperience} years` : ''}</small>
           <Badge>{therapist.badge || info.badge}</Badge>
           <div className="pcm">
-            <span>{schedule.sessionMinutes} min {modeText} session</span>
-            {profile.sessionFee !== '' && <span>Rs {Number(profile.sessionFee).toLocaleString('en-PK')} per session</span>}
-            {modes.has('in_person') || modes.has('both') ? <span>{profile.city}</span> : null}
+            <span>{schedule.sessionMinutes} min video session</span>
+            {Number(profile.sessionFee) > 0 && <span>{rupees(profile.sessionFee)} per session</span>}
           </div>
+          {rel?.score != null && <Chip tone={BAND_TONE[rel.band]}>Keeps {rel.score}% of sessions</Chip>}
           <div className="pca">
             <strong>About</strong>
             <p>{profile.about || <em className="mu">Not written yet</em>}</p>
@@ -334,6 +302,7 @@ function Preview({ therapist, profile, schedule, onClose }) {
           <div className="chips">
             {[...profile.specialties, ...profile.languages].map((c) => <Chip key={c}>{c}</Chip>)}
           </div>
+          <Reviews therapist={therapist} />
           <Button full icon="cal" disabled>See available times</Button>
         </div>
       </div>
@@ -353,6 +322,7 @@ export default function Profile() {
   const [sMsg, setSMsg] = useState(null)
   const [pubMsg, setPubMsg] = useState(null)
   const [preview, setPreview] = useState(false)
+  const [rules, setRules] = useState(false)
 
   const savedProfile = useMemo(() => canonProfile(initialProfile(t)), [t])
   const savedSchedule = useMemo(() => canonSchedule(initialSchedule(t)), [t])
@@ -427,18 +397,22 @@ export default function Profile() {
                 <strong>{t.published ? 'Your profile is live' : 'Your profile is hidden'}</strong>
                 <small>
                   {t.published
-                    ? 'Clients can find you and book your open times. Changes you save go live straight away.'
+                    ? t.profile?.gender
+                      ? 'Clients can find you and book your open times. Changes you save go live straight away.'
+                      : 'Please answer the new gender question below, so clients who filter by it can find you.'
                     : missing.length
                       ? `To publish, add: ${missing.join(' · ')}`
                       : pDirty || sDirty
                         ? 'Save your changes, then publish.'
-                        : 'Ready to publish.'}
+                        : agreedToRules(t)
+                          ? 'Ready to publish.'
+                          : 'Ready to publish. You read and agree to the booking rules first.'}
                 </small>
               </div>
               {t.published ? (
                 <Button variant="sec" busy={busy === 'publish'} onClick={() => setPublished(false)}>Hide profile</Button>
               ) : (
-                <Button busy={busy === 'publish'} disabled={missing.length > 0 || pDirty || sDirty} onClick={() => setPublished(true)}>
+                <Button busy={busy === 'publish'} disabled={missing.length > 0 || pDirty || sDirty} onClick={() => (agreedToRules(t) ? setPublished(true) : setRules(true))}>
                   Publish profile
                 </Button>
               )}
@@ -454,6 +428,15 @@ export default function Profile() {
           </div>
         </div>
       </div>
+      {rules && (
+        <RulesModal
+          onClose={() => setRules(false)}
+          onAgreed={async () => {
+            await setPublished(true)
+            setRules(false)
+          }}
+        />
+      )}
       {preview && <Preview therapist={t} profile={profile} schedule={schedule} onClose={() => setPreview(false)} />}
     </>
   )

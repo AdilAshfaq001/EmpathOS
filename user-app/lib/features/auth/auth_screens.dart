@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../data/auth_repo.dart';
 import '../../state/providers.dart';
+import '../../ui/icons.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 
@@ -24,7 +25,8 @@ class _Logo extends StatelessWidget {
             width: 84,
             height: 84,
             decoration: const BoxDecoration(color: Color(0xFFCFE0EA), shape: BoxShape.circle),
-            child: const Icon(Icons.favorite_outline, size: 40, color: AppColors.primary),
+            alignment: Alignment.center,
+            child: const AppIcon(Ic.heart, size: 40, color: AppColors.primary),
           ),
           const SizedBox(height: 16),
           const Text('EmpathOS', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppColors.ink)),
@@ -39,6 +41,7 @@ class WelcomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppPage(
       maxWidth: 520,
+      safety: false,
       padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
       bottom: Column(
         mainAxisSize: MainAxisSize.min,
@@ -127,6 +130,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> with _FormState {
     return AppPage(
       title: 'Sign in',
       maxWidth: 520,
+      safety: false,
       children: [
         Form(
           key: formKey,
@@ -158,7 +162,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> with _FormState {
                   onFieldSubmitted: (_) => _signIn(),
                   validator: (v) => (v ?? '').isEmpty ? 'Enter your password.' : null,
                 ),
-                if (error != null) ...[const SizedBox(height: 14), Notice(error!, icon: Icons.error_outline, tone: Tone.danger)],
+                if (error != null) ...[const SizedBox(height: 14), Notice(error!, icon: Ic.alert, tone: Tone.danger)],
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed: busy ? null : _signIn,
@@ -207,6 +211,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> with _FormState {
     return AppPage(
       title: 'Create your account',
       maxWidth: 520,
+      safety: false,
       children: [
         Form(
           key: formKey,
@@ -252,7 +257,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> with _FormState {
                   onFieldSubmitted: (_) => _signUp(),
                   validator: (v) => (v ?? '').length < 8 ? 'Use at least 8 characters.' : null,
                 ),
-                if (error != null) ...[const SizedBox(height: 14), Notice(error!, icon: Icons.error_outline, tone: Tone.danger)],
+                if (error != null) ...[const SizedBox(height: 14), Notice(error!, icon: Ic.alert, tone: Tone.danger)],
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed: busy ? null : _signUp,
@@ -303,6 +308,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> wit
     return AppPage(
       title: 'Reset your password',
       maxWidth: 520,
+      safety: false,
       children: [
         Form(
           key: formKey,
@@ -317,12 +323,12 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> wit
                 keyboardType: TextInputType.emailAddress,
                 validator: _emailCheck,
               ),
-              if (error != null) ...[const SizedBox(height: 14), Notice(error!, icon: Icons.error_outline, tone: Tone.danger)],
+              if (error != null) ...[const SizedBox(height: 14), Notice(error!, icon: Ic.alert, tone: Tone.danger)],
               if (_sent) ...[
                 const SizedBox(height: 14),
                 const Notice(
                   "If there's an account for that email, we've sent a link to reset the password.",
-                  icon: Icons.mark_email_read_outlined,
+                  icon: Ic.check,
                   tone: Tone.ok,
                 ),
               ],

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { onIdTokenChanged, signOut as fbSignOut } from 'firebase/auth'
 import { doc, onSnapshot } from 'firebase/firestore'
 import { auth, db } from '../firebase'
+import { clearCached } from '../lib/useCached'
 
 const SessionContext = createContext(null)
 const IDLE_MS = 15 * 60 * 1000 // design doc 3.1: portal sessions time out after 15 minutes idle
@@ -12,24 +13,25 @@ export function SessionProvider({ children }) {
   const [therapist, setTherapist] = useState({ uid: null, data: null }) // snapshot keyed by uid
   const [notice, setNotice] = useState('')
 
-  useEffect(
-    () =>
-      onIdTokenChanged(auth, async (user) => {
-        if (!user) {
-          setState({ loading: false, user: null, role: '', mfa: false, emailVerified: false })
-          return
-        }
-        const { claims } = await user.getIdTokenResult()
-        setState({
-          loading: false,
-          user,
-          role: claims.role || '',
-          mfa: claims.mfa === true,
-          emailVerified: claims.email_verified === true || user.emailVerified,
-        })
-      }),
-    [],
-  )
+  useEffect(() => {
+    let last = null
+    return onIdTokenChanged(auth, async (user) => {
+      if ((user?.uid || null) !== last) clearCached() // signed out, or someone else
+      last = user?.uid || null
+      if (!user) {
+        setState({ loading: false, user: null, role: '', mfa: false, emailVerified: false })
+        return
+      }
+      const { claims } = await user.getIdTokenResult()
+      setState({
+        loading: false,
+        user,
+        role: claims.role || '',
+        mfa: claims.mfa === true,
+        emailVerified: claims.email_verified === true || user.emailVerified,
+      })
+    })
+  }, [])
 
   // The therapist document drives onboarding status. Rules need the mfa claim to read it.
   const uid = state.user?.uid

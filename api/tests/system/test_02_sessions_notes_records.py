@@ -84,9 +84,9 @@ def test_m5_join_checks_and_room_tokens(S):
     r = api.post("/appointments", headers=sara.h, json={"therapistId": t.uid, "slotId": sid, "note": "Exam stress"})
     assert r.status_code == 201, r.text
     aid = r.json()["appointmentId"]
-    r = api.post(f"/appointments/{aid}/accept", headers=t.h)
-    assert r.status_code == 200 and r.json()["sessionNumber"] == 1, r.text
-    S.aid, S.start, S.nid = aid, start, r.json()["notebookId"]
+    booked = S.live.accept_and_pay(aid, t, sara)
+    assert booked["sessionNumber"] == 1, booked
+    S.aid, S.start, S.nid = aid, start, booked["notebookId"]
 
     r = api.post(f"/notebooks/{S.nid}/pages/{aid}/finalize", headers=t.h)
     assert r.status_code == 409 and "once the session has started" in r.text, r.text
@@ -240,7 +240,9 @@ def test_m5_therapist_ends_the_session_and_the_room_closes(S):
     api, aid = S.api, S.aid
     assert api.post(f"/appointments/{aid}/end", headers=S.sara.h).status_code == 403
     r = api.post(f"/appointments/{aid}/end", headers=S.t.h)
-    assert r.status_code == 200 and r.json() == {"status": "Completed", "roomClosed": True}, r.text
+    assert r.status_code == 200, r.text
+    ended = r.json()
+    assert ended["status"] == "Completed" and ended["roomClosed"] and ended["early"], ended  # minutes before the planned end
     for peer in (S.call.therapist, S.call.sara):
         assert peer.disconnected.wait(20), f"{peer.label} still connected"
         assert peer.disconnect_reason == rtc.DisconnectReason.ROOM_DELETED
@@ -255,9 +257,15 @@ def test_m5_therapist_ends_the_session_and_the_room_closes(S):
     assert api.post(f"/appointments/{aid}/end", headers=S.t.h).status_code == 409
     assert any(n["type"] == "session_ended" for n in S.live.notes_for(S.sara.uid))
 
+    # it ended early: Sara says that was fine, so the therapist is paid in full
+    assert S.live.appt(aid)["earlyEnd"]["state"] == "asked"
+    assert api.post(f"/appointments/{aid}/early-end", headers=S.t.h, json={"agreed": True}).status_code == 403
+    r = api.post(f"/appointments/{aid}/early-end", headers=S.sara.h, json={"agreed": True})
+    assert r.status_code == 200 and r.json() == {"state": "agreed", "refund": 0}, r.text
+
     assert api.post(f"/appointments/{aid}/rating", headers=S.t.h, json={"stars": 5}).status_code == 403
     assert api.post(f"/appointments/{aid}/rating", headers=S.sara.h, json={"stars": 6}).status_code == 422
-    r = api.post(f"/appointments/{aid}/rating", headers=S.sara.h, json={"stars": 5})
+    r = api.post(f"/appointments/{aid}/rating", headers=S.sara.h, json={"stars": 5, "text": "Calm and patient."})
     assert r.status_code == 200, r.text
     assert api.post(f"/appointments/{aid}/rating", headers=S.sara.h, json={"stars": 4}).status_code == 409
 
@@ -294,8 +302,8 @@ def test_m6_finalize_addenda_and_follow_ups_carry_over(S):
     r = api.post("/appointments", headers=S.sara.h, json={"therapistId": t.uid, "slotId": sid})
     assert r.status_code == 201, r.text
     S.aid2 = r.json()["appointmentId"]
-    r = api.post(f"/appointments/{S.aid2}/accept", headers=t.h)
-    assert r.status_code == 200 and r.json()["sessionNumber"] == 2 and r.json()["notebookId"] == nid, r.text
+    booked = S.live.accept_and_pay(S.aid2, t, S.sara)
+    assert booked["sessionNumber"] == 2 and booked["notebookId"] == nid, booked
 
     p2 = api.get(f"/notebooks/{nid}/pages/{S.aid2}", headers=t.h).json()
     assert p2["sessionNumber"] == 2
@@ -375,7 +383,15 @@ def test_m5_no_show_recorded_by_the_clock(S):
     aid = live.seed_appointment(S.t, S.bilal, start=at - timedelta(minutes=20),
                                 therapistJoinedAt=at - timedelta(minutes=19))
     early = live.seed_appointment(S.t, S.bilal, start=at - timedelta(minutes=5), status="Ready")
-    ap.tick()
+    # No backend ran before this test, which the ticker would rightly call an outage (nobody
+    # is blamed). Say it was up, and put the real record back afterwards.
+    beat = db().collection("config").document("heartbeat")
+    before = beat.get().to_dict()
+    beat.set({"at": at})
+    try:
+        ap.tick()
+    finally:
+        beat.set(before) if before else beat.delete()
     a = live.appt(aid)
     assert a["status"] == "No-show" and a["noShowBy"] == "user", a
     assert live.appt(early)["status"] == "Ready"  # still inside the 15-minute grace period

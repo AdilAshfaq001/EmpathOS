@@ -5,10 +5,11 @@ import Icon from '../../components/Icon'
 import StatusChip from '../../components/StatusChip'
 import TrendChart from '../../components/TrendChart'
 import { Alert, Avatar, Chip, Loading, Panel, Tabs } from '../../components/ui'
-import { MODE_LABEL, fmtSlot } from '../../lib/appointments'
+import { fmtSlot } from '../../lib/appointments'
 import { TREND_SERIES, clientsApi, demoTrend } from '../../lib/clients'
 import { colorFor, fmtDate, fmtDateTime, toDate } from '../../lib/format'
 import { RichBody, parseBody } from '../../lib/richBody'
+import { useCached } from '../../lib/useCached'
 
 const Est = () => (
   <span className="estl">
@@ -306,14 +307,13 @@ function Sessions({ c }) {
     <Panel title="Sessions">
       <table className="tbl stack">
         <thead>
-          <tr><th>Time</th><th>Session</th><th>Type</th><th>Status</th><th>Rating</th><th /></tr>
+          <tr><th>Time</th><th>Session</th><th>Status</th><th>Rating</th><th /></tr>
         </thead>
         <tbody>
           {c.sessionsList.map((s) => (
             <tr key={s.id}>
               <td data-l="Time">{fmtSlot(toDate(s.start))}</td>
               <td data-l="Session">{s.sessionNumber || '—'}</td>
-              <td data-l="Type">{MODE_LABEL[s.mode] || s.mode}</td>
               <td data-l="Status"><StatusChip status={s.status} /></td>
               <td data-l="Rating">{s.rating ? `${s.rating} of 5` : <span className="mu">—</span>}</td>
               <td className="r">
@@ -329,21 +329,13 @@ function Sessions({ c }) {
   )
 }
 
+/** Without the notes and what the client shares: those always come fresh from the server. */
+const ownPart = (c) => ({ ...c, journals: null, categories: null, shared: null, pinnedSummary: null })
+
 export default function Client() {
   const { uid } = useParams()
   const [params, setParams] = useSearchParams()
-  const [state, setState] = useState({ uid: null, c: null, error: '', status: 0 })
-  useEffect(() => {
-    let live = true
-    clientsApi
-      .get(uid)
-      .then((c) => live && setState({ uid, c, error: '', status: 0 }))
-      .catch((e) => live && setState({ uid, c: null, error: e.message, status: e.status }))
-    return () => {
-      live = false
-    }
-  }, [uid])
-  const cur = state.uid === uid ? state : { c: null, error: '' }
+  const cur = useCached(`client ${uid}`, () => clientsApi.get(uid), ownPart)
   const tab = params.get('tab') || 'overview'
   const openJournal = (jid) => setParams({ tab: 'journals', j: jid }, { replace: true })
 
@@ -356,7 +348,7 @@ export default function Client() {
         </div>
       </>
     )
-  const c = cur.c
+  const c = cur.data
   if (!c) return <Loading label="Opening client record…" />
   return (
     <>
@@ -368,12 +360,13 @@ export default function Client() {
           onChange={(t) => setParams({ tab: t }, { replace: true })}
           tabs={[
             { value: 'overview', label: 'Overview' },
-            { value: 'journals', label: 'Shared journals', count: c.shared.newJournals || null },
+            { value: 'journals', label: 'Shared journals', count: c.shared?.newJournals || null },
             { value: 'sessions', label: 'Sessions' },
           ]}
         />
-        {tab === 'overview' && <Overview c={c} open={openJournal} />}
-        {tab === 'journals' && <Journals c={c} jid={params.get('j')} open={openJournal} />}
+        {tab !== 'sessions' && !c.shared && <Loading />}
+        {tab === 'overview' && c.shared && <Overview c={c} open={openJournal} />}
+        {tab === 'journals' && c.shared && <Journals c={c} jid={params.get('j')} open={openJournal} />}
         {tab === 'sessions' && <Sessions c={c} />}
       </div>
     </>

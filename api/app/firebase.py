@@ -4,6 +4,7 @@
 Auth. Unit tests swap both for in-memory fakes with `use_test_backends()`, so
 they never touch the real project.
 """
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache, wraps
 
 import firebase_admin
@@ -68,3 +69,12 @@ DELETE_FIELD = firestore.DELETE_FIELD
 Increment = firestore.Increment
 ArrayUnion = firestore.ArrayUnion
 ArrayRemove = firestore.ArrayRemove
+
+
+_readers = ThreadPoolExecutor(max_workers=32, thread_name_prefix="firestore-read")
+
+
+def together(read, items) -> list:
+    """[read(x) for x in items], with the reads at the same time: one round trip to
+    Firestore instead of one for each. `read` must not call this itself."""
+    return list(_readers.map(read, items))

@@ -11,7 +11,7 @@ NOW = datetime(2026, 11, 30, 8, 0, tzinfo=TZ).astimezone(timezone.utc)
 
 
 def sched(**kw):
-    base = {"sessionMinutes": 50, "bufferMinutes": 10, "weekly": {"mon": [{"start": "10:00", "end": "13:00", "mode": "online"}]}, "timeOff": []}
+    base = {"sessionMinutes": 50, "bufferMinutes": 10, "weekly": {"mon": [{"start": "10:00", "end": "13:00"}]}, "timeOff": []}
     base.update(kw)
     return base
 
@@ -25,7 +25,7 @@ def test_range_split_into_sessions_with_buffer():
 
 
 def test_partial_session_at_end_is_not_created():
-    s = desired_slots(sched(weekly={"mon": [{"start": "10:00", "end": "11:40", "mode": "online"}]}), NOW, days=1)
+    s = desired_slots(sched(weekly={"mon": [{"start": "10:00", "end": "11:40"}]}), NOW, days=1)
     assert sorted(s) == ["20261130-1000"]  # 11:00 + 50 min would end at 11:50
 
 
@@ -57,9 +57,10 @@ def test_schedule_validation():
 
 
 def test_publish_requirements():
-    t = {"profile": {"title": "Clinical psychologist", "about": "x" * 40, "specialties": ["Anxiety"], "languages": ["English"]},
-         "schedule": sched(weekly={"tue": [{"start": "10:00", "end": "12:00", "mode": "in_person"}]})}
-    assert missing_for_publish(t) == ["a city and clinic address for in-person sessions"]
-    t["profile"].update(city="Lahore", clinicAddress="12 Main Blvd")
+    t = {"profile": {"title": "Clinical psychologist", "about": "x" * 40, "specialties": ["Anxiety"],
+                     "languages": ["English"]},
+         "schedule": sched(weekly={"tue": [{"start": "10:00", "end": "12:00"}]})}
+    assert missing_for_publish(t) == ["an answer for gender", "a session fee"]
+    t["profile"].update(sessionFee=3000, gender="unspecified")  # prefers not to say
     assert missing_for_publish(t) == []
     assert "weekly availability" in missing_for_publish({"profile": t["profile"], "schedule": {}})

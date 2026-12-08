@@ -15,7 +15,7 @@ void main() {
   });
 
   group('Therapist', () {
-    test('reads the public profile, session length and the modes in the weekly schedule', () {
+    test('reads the public profile, the session, the score and the reviews', () {
       final t = Therapist.fromMap('t1', {
         'profession': 'psychiatrist',
         'badge': 'License verified with PMDC',
@@ -29,18 +29,14 @@ void main() {
           'languages': ['Urdu'],
           'sessionFee': 3000,
           'city': 'Lahore',
-          'clinicAddress': '12 Main Boulevard',
         },
-        'schedule': {
-          'sessionMinutes': 45,
-          'weekly': {
-            'mon': [
-              {'start': '09:00', 'end': '12:00', 'mode': 'online'},
-            ],
-            'tue': [
-              {'start': '09:00', 'end': '12:00', 'mode': 'in_person'},
-            ],
-          },
+        'schedule': {'sessionMinutes': 45},
+        'bookingRules': {'version': 2},
+        'reliability': {'sessions': 40, 'broken': 0.5, 'score': 98.8, 'band': 'green'},
+        'reviews': {
+          'stars': [0, 0, 1, 1, 4],
+          'count': 6,
+          'average': 4.5,
         },
       });
       expect(t.fullName, 'Dr. Ayesha Khan');
@@ -49,10 +45,10 @@ void main() {
       expect(t.yearsExperience, 9);
       expect(t.sessionFee, 3000);
       expect(t.sessionMinutes, 45);
-      expect(t.modes, {'online', 'in_person'});
-      expect(t.offersOnline && t.offersInPerson, isTrue);
-      expect(t.modesText, 'Video or in person');
-      expect(t.place, '12 Main Boulevard, Lahore');
+      expect(t.reliability.percent, 98);
+      expect(t.reviews.count, 6);
+      expect(t.reviews.average, 4.5);
+      expect(t.takesBookings(testNow), isTrue);
     });
 
     test('missing fields get safe defaults', () {
@@ -63,10 +59,32 @@ void main() {
       expect(t.professionLabel, 'Clinical psychologist');
       expect(t.badgeText, 'Degree verified with HEC'); // never "verified by EmpathOS"
       expect(t.sessionMinutes, 50);
-      expect(t.modes, {'online'});
-      expect(t.modesText, 'Video');
       expect(t.sessionFee, isNull);
-      expect(t.place, '');
+      expect(t.reliability.percent, isNull);
+      expect(t.reviews.count, 0);
+      expect(t.takesBookings(testNow), isFalse); // no fee, hasn't agreed to the rules
+    });
+
+    test('takes bookings with a fee and the current rules, unless paused', () {
+      Therapist t({int? fee = 3000, int rules = 2, DateTime? paused}) => Therapist.fromMap('t1', {
+            'profile': {'fullName': 'Sara', 'sessionFee': fee},
+            'bookingRules': {'version': rules},
+            'bookingsPausedUntil': paused,
+          });
+      expect(t().takesBookings(testNow), isTrue);
+      expect(t(fee: null).takesBookings(testNow), isFalse);
+      expect(t(rules: 1).takesBookings(testNow), isFalse);
+      expect(t(paused: testNow.add(const Duration(days: 1))).takesBookings(testNow), isFalse);
+      expect(t(paused: testNow.subtract(const Duration(days: 1))).takesBookings(testNow), isTrue);
+    });
+
+    test('the score rounds down, so it never looks like a better band', () {
+      expect(const Reliability(score: 97.9).percent, 97);
+    });
+
+    test('a review holds stars, words and the month', () {
+      final r = Review.fromMap('r1', {'stars': 5, 'text': ' Kind ', 'month': '2026-11'});
+      expect((r.stars, r.text, r.month), (5, 'Kind', DateTime(2026, 11)));
     });
 
     test('search needs every word, across name, title, specialties, languages and about', () {
@@ -77,7 +95,6 @@ void main() {
       expect(ayesha.matches('psychiatrist lahore'), isTrue);
       expect(ayesha.matches('anxiety trauma'), isFalse);
       expect(sara.matches('trauma'), isTrue);
-      expect(ayesha.tags, ['Anxiety', 'Depression', 'Urdu', 'English']);
     });
   });
 
@@ -88,25 +105,18 @@ void main() {
         };
 
     test('a booked slot says booked without naming anyone', () {
-      final s = Slot.fromMap('s1', {...times(), 'mode': 'both', 'booked': true, 'appointmentId': 'a1'})!;
+      final s = Slot.fromMap('s1', {...times(), 'booked': true, 'appointmentId': 'a1'})!;
       expect(s.booked, isTrue);
-      expect(s.online && s.inPerson, isTrue);
     });
 
-    test('slots written before the privacy fix (bookedBy) still count as booked', () {
-      expect(Slot.fromMap('s1', {...times(), 'bookedBy': 'u1'})!.booked, isTrue);
-    });
-
-    test('a free slot; mode defaults to online', () {
+    test('a free slot', () {
       final s = Slot.fromMap('s1', {...times(), 'booked': false})!;
       expect(s.booked, isFalse);
-      expect(s.mode, 'online');
-      expect(s.inPerson, isFalse);
       expect(s.end.difference(s.start), const Duration(minutes: 50));
     });
 
     test('a slot without times is skipped', () {
-      expect(Slot.fromMap('s1', {'mode': 'online'}), isNull);
+      expect(Slot.fromMap('s1', {'booked': false}), isNull);
     });
   });
 
@@ -119,13 +129,19 @@ void main() {
         'slotId': 's1',
         'start': Timestamp.fromDate(DateTime(2026, 12, 4, 17)),
         'end': Timestamp.fromDate(DateTime(2026, 12, 4, 17, 50)),
-        'mode': 'in_person',
         'status': 'Cancelled',
+        'closedReason': 'cancelled',
+        'fee': 3000,
+        'offer': null,
+        'change': null,
+        'lockedRefund': null,
+        'money': {'paid': 3000, 'refund': 3000, 'payout': 0, 'refundBy': Timestamp.fromDate(DateTime(2026, 12, 10))},
         'cancelledBy': 'therapist',
         'cancelReason': 'Unwell',
         'note': 'Exam stress',
       })!;
-      expect(a.online, isFalse);
+      expect((a.fee, a.minutes, a.money!.refund), (3000, 50, 3000));
+      expect(a.money!.refundBy, DateTime(2026, 12, 10));
       expect(a.status, ApptStatus.cancelled);
       expect(a.cancelledBy, 'therapist');
       expect(a.cancelReason, 'Unwell');
@@ -136,22 +152,87 @@ void main() {
           'Your therapist');
     });
 
-    test('can be changed or cancelled until the start time, while Pending, Confirmed or Ready', () {
-      final a = appt('a1', start: testNow.add(const Duration(hours: 1)));
-      expect(a.canChange(testNow), isTrue);
-      expect(copy(a, status: ApptStatus.pending).canChange(testNow), isTrue);
-      expect(copy(a, status: ApptStatus.ready).canChange(testNow), isTrue);
-      expect(a.canChange(a.start), isFalse);
-      expect(a.canChange(a.start.add(const Duration(minutes: 1))), isFalse);
-      for (final s in [
-        ApptStatus.inProgress,
-        ApptStatus.completed,
-        ApptStatus.cancelled,
-        ApptStatus.rejected,
-        ApptStatus.noShow,
-      ]) {
-        expect(copy(a, status: s).canChange(testNow), isFalse, reason: s);
-      }
+    test('reads a session that ended early', () {
+      final a = Appointment.fromMap('a1', {
+        'start': DateTime(2026, 12, 4, 17),
+        'end': DateTime(2026, 12, 4, 17, 50),
+        'status': 'Completed',
+        'earlyEnd': {
+          'state': 'asked', 'minutes': 20, 'percent': 40, 'refund': 1200, //
+          'answerBy': Timestamp.fromDate(DateTime(2026, 12, 5, 17, 30)),
+        },
+      })!;
+      expect((a.earlyEnd!.minutes, a.earlyEnd!.refund), (20, 1200));
+      expect(a.needsClient(DateTime(2026, 12, 5, 17)), isTrue);
+      expect(a.needsClient(DateTime(2026, 12, 5, 18)), isFalse);
+    });
+
+    test('reads offers, an open reschedule and a locked refund rate', () {
+      Map<String, dynamic> s(String id, int day) => {
+            'slotId': id,
+            'start': Timestamp.fromDate(DateTime(2026, 12, day, 17)),
+            'end': Timestamp.fromDate(DateTime(2026, 12, day, 17, 50)),
+          };
+      final base = {...s('s1', 4), 'status': 'Confirmed'};
+      final offered = Appointment.fromMap('a1', {
+        ...base,
+        'status': 'Offered',
+        'offer': {
+          'slots': [s('s2', 5), s('s3', 6)],
+          'note': 'An evening?',
+        },
+      })!;
+      expect(offered.offer.map((x) => x.id), ['s2', 's3']);
+      expect(offered.offerNote, 'An evening?');
+
+      final asked = Appointment.fromMap('a1', {
+        ...base,
+        'change': {
+          'by': 'user',
+          'state': 'asked',
+          'slots': [s('s4', 7)],
+          'replyBy': Timestamp.fromDate(DateTime(2026, 12, 4)),
+          'percent': 50,
+        },
+      })!;
+      expect((asked.change!.byClient, asked.change!.offered, asked.change!.percent), (true, false, 50));
+      expect(asked.needsClient(testNow), isFalse); // the therapist's turn
+
+      final locked = Appointment.fromMap('a1', {
+        ...base,
+        'lockedRefund': {'percent': 100, 'until': Timestamp.fromDate(testNow.add(const Duration(hours: 1)))},
+      })!;
+      expect(locked.needsClient(testNow), isTrue);
+      expect(locked.needsClient(testNow.add(const Duration(hours: 1))), isFalse);
+    });
+
+    test("what waits for the client: offers, payment and the therapist's new times", () {
+      final a = appt('a1', start: testNow.add(const Duration(days: 1)));
+      const theirs = Change(byClient: false, offered: true, slots: []);
+      expect(a.needsClient(testNow), isFalse);
+      expect(copy(a, status: ApptStatus.pending).needsClient(testNow), isFalse);
+      expect(copy(a, status: ApptStatus.offered).needsClient(testNow), isTrue);
+      expect(copy(a, status: ApptStatus.accepted).needsClient(testNow), isTrue);
+      expect(copy(a, change: theirs).needsClient(testNow), isTrue);
+      expect(copy(a, change: theirs).needsClient(a.start), isFalse); // it started: too late to choose
+    });
+
+    test('the outcome of cancelling, as the backend sends it', () {
+      final o = ChangeOptions.fromJson({
+        'canCancel': true,
+        'canReschedule': false,
+        'rescheduleBlocked': 'Once only.',
+        'refund': 1500,
+        'percent': 50,
+        'why': '24h_to_2h',
+        'timeline': [
+          {'from': '2026-12-03T11:00:00Z', 'until': '2026-12-03T13:00:00Z', 'percent': 50, 'refund': 1500},
+          {'from': '2026-12-03T13:00:00Z', 'until': '2026-12-03T15:00:00Z', 'percent': 0, 'refund': 0},
+        ],
+      });
+      expect((o.canCancel, o.canReschedule, o.rescheduleBlocked, o.refund), (true, false, 'Once only.', 1500));
+      expect(o.timeline.map((s) => s.percent), [50, 0]);
+      expect(ChangeOptions.fromJson({'canCancel': false, 'rescheduleBlocked': null}).canCancel, isFalse);
     });
 
     test('a completed session can be rated once', () {
@@ -161,8 +242,8 @@ void main() {
       expect(copy(a, status: ApptStatus.inProgress).canRate, isFalse);
     });
 
-    test('upcoming means Pending, Confirmed, Ready or In progress', () {
-      expect(ApptStatus.upcoming, {'Pending', 'Confirmed', 'Ready', 'In progress'});
+    test("upcoming means everything that isn't over", () {
+      expect(ApptStatus.upcoming, {'Pending', 'Offered', 'Accepted', 'Confirmed', 'Ready', 'In progress'});
       expect(appt('a', start: testNow, status: ApptStatus.noShow).isUpcoming, isFalse);
     });
   });
@@ -192,14 +273,10 @@ void main() {
       expect(s.canJoin, isTrue);
     });
 
-    test('Pending is shown but cannot be joined yet', () {
-      final s = joinStateFor(copy(a, status: ApptStatus.pending), start);
-      expect(s.kind, JoinKind.notConfirmed);
-      expect(s.canJoin, isFalse);
-    });
-
-    test('in-person and finished sessions have no join button', () {
-      expect(joinStateFor(appt('a2', start: start, mode: 'in_person'), start).shown, isFalse);
+    test('nothing to join before it is booked, or once it is over', () {
+      for (final st in [ApptStatus.pending, ApptStatus.offered, ApptStatus.accepted]) {
+        expect(joinStateFor(copy(a, status: st), start).shown, isFalse, reason: st);
+      }
       for (final st in [ApptStatus.completed, ApptStatus.cancelled, ApptStatus.rejected, ApptStatus.noShow]) {
         expect(joinStateFor(copy(a, status: st), start).shown, isFalse, reason: st);
       }

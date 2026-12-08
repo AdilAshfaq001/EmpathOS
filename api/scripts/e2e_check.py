@@ -163,18 +163,18 @@ def main():
     check("1.2 MB file split into 2 chunks", len(chunks) == 2, str(len(chunks)))
     check("chunks are ciphertext (no plaintext bytes)", degree[:200] not in joined and b"%PDF" not in joined[:20])
 
-    r = client.post("/therapists/me/credentials", headers=h(ttok), json={"cnic": "35202-1234567-1"})
+    r = client.post("/therapists/me/credentials", headers=h(ttok), json={"cnic": "35202-0000417-1"})
     check("submit without track fields refused", r.status_code == 400, r.text)
-    r = client.post("/therapists/me/credentials", headers=h(ttok), json={"cnic": "3520212345671", "hec": {}})
+    r = client.post("/therapists/me/credentials", headers=h(ttok), json={"cnic": "3520200004171", "hec": {}})
     check("bad CNIC format refused (422)", r.status_code == 422, r.text)
     hec = {"degree": "MPhil Clinical Psychology", "university": "University of the Punjab", "year": 2017,
            "attestationType": "HEC e-attestation", "hecStampNumber": "HEC-AT-2017-55821"}
-    r = client.post("/therapists/me/credentials", headers=h(ttok), json={"cnic": "35202-1234567-1", "hec": hec})
+    r = client.post("/therapists/me/credentials", headers=h(ttok), json={"cnic": "35202-0000417-1", "hec": hec})
     check("submit credentials", r.status_code == 201, r.text)
     case_id = r.json()["caseId"]
     created_paths.append(f"evidence/{case_id}")
     cdoc = db().document(f"therapists/{tid}/credentials/{case_id}").get().to_dict()
-    check("CNIC stored encrypted + masked", cdoc["cnicMasked"] == "35202-***-1" and b"1234567" not in bytes(cdoc["cnicEncrypted"]))
+    check("CNIC stored encrypted + masked", cdoc["cnicMasked"] == "35202-***-1" and b"0000417" not in bytes(cdoc["cnicEncrypted"]))
     r = client.post("/therapists/me/credentials/files", headers=h(ttok), data={"kind": "selfie"},
                     files={"file": ("s.png", png(), "image/png")})
     check("uploads locked after submission (409)", r.status_code == 409, r.text)
@@ -197,7 +197,7 @@ def main():
     # ---------------- M3 (draft): unverified therapist edits profile and hours
     r = client.put("/therapists/me/profile", headers=h(ttok), json={
         "title": "Clinical psychologist", "yearsExperience": 9, "about": "Too short",
-        "specialties": ["Anxiety", "anxiety ", "Sleep"], "languages": ["English", "Urdu"], "sessionFee": 3000})
+        "specialties": ["Anxiety", "anxiety ", "Sleep"], "gender": "female", "languages": ["English", "Urdu"], "sessionFee": 3000})
     check("M3: draft profile saved before verification", r.status_code == 200, r.text)
     prof = db().document(f"therapists/{tid}").get().to_dict()["profile"]
     check("M3: tags de-duplicated, fullName untouched",
@@ -206,7 +206,7 @@ def main():
         "sessionMinutes": 50, "bufferMinutes": 10,
         "weekly": {"mon": [{"start": "10:00", "end": "12:00"}, {"start": "11:00", "end": "13:00"}]}})
     check("M3: overlapping ranges refused (422)", r.status_code == 422, r.text)
-    every_day = {d: [{"start": "10:00", "end": "13:00", "mode": "online"}] for d in ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}
+    every_day = {d: [{"start": "10:00", "end": "13:00"}] for d in ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}
     r = client.put("/therapists/me/schedule", headers=h(ttok), json={"sessionMinutes": 50, "bufferMinutes": 10, "weekly": every_day})
     check("M3: schedule saved, ~3 slots/day for 28 days", r.status_code == 200 and 81 <= r.json()["freeSlots"] <= 84, r.text[:300])
     n_slots = r.json()["freeSlots"]
@@ -235,7 +235,7 @@ def main():
           r.status_code == 200 and any(c["therapistId"] == tid and c["documents"] == {"have": 4, "required": 4} for c in r.json()["cases"]), r.text)
     r = client.get(f"/admin/cases/{tid}", headers=h(atok))
     check("open case decrypts CNIC, sets Under review",
-          r.status_code == 200 and r.json()["case"]["cnic"] == "35202-1234567-1" and r.json()["status"] == "Under review", r.text)
+          r.status_code == 200 and r.json()["case"]["cnic"] == "35202-0000417-1" and r.json()["status"] == "Under review", r.text)
     files = {f["kind"]: f["id"] for f in r.json()["files"]}
     r = client.get(f"/admin/therapists/{tid}/files/{files['attested_degree']}", headers=h(atok))
     check("admin views document: bytes match original after decrypt", r.status_code == 200 and r.content == degree)
@@ -258,7 +258,7 @@ def main():
     check("re-upload allowed after Needs more info", r.status_code == 201, r.text)
     check("previous submitted selfie kept (superseded) for audit",
           db().document(f"therapists/{tid}/files/{ids['selfie']}").get().to_dict().get("superseded") is True)
-    r = client.post("/therapists/me/credentials", headers=h(ttok), json={"cnic": "35202-1234567-1", "hec": hec})
+    r = client.post("/therapists/me/credentials", headers=h(ttok), json={"cnic": "35202-0000417-1", "hec": hec})
     check("resubmit", r.status_code == 201, r.text)
     case2 = r.json()["caseId"]
     created_paths.append(f"evidence/{case2}")
@@ -281,7 +281,11 @@ def main():
     r = client.put("/therapists/me/profile", headers=h(ttok), json={
         "title": "Clinical psychologist", "yearsExperience": 9,
         "about": "I help students and young adults with stress, anxiety and sleep.",
-        "specialties": ["Anxiety", "Sleep"], "languages": ["English", "Urdu"], "sessionFee": 3000})
+        "specialties": ["Anxiety", "Sleep"], "gender": "female", "languages": ["English", "Urdu"], "sessionFee": 3000})
+    r = client.post("/therapists/me/publish", headers=h(ttok), json={"published": True})
+    check("B2: can't publish before agreeing to the booking rules", r.status_code == 400 and "rules" in r.text, r.text)
+    r = client.post("/therapists/me/booking-rules", headers=h(ttok))
+    check("B2: therapist agrees to the booking rules", r.status_code == 200, r.text)
     r = client.post("/therapists/me/publish", headers=h(ttok), json={"published": True})
     check("M3: verified + complete profile publishes", r.status_code == 200 and r.json()["published"] is True, r.text)
     check("rules: published profile readable by anyone", httpx.get(f"{FS}/therapists/{tid}").status_code == 200)
@@ -301,12 +305,12 @@ def main():
     r = client.put("/therapists/me/profile", headers=h(ttok), json={
         "title": "Clinical psychologist", "yearsExperience": 10,
         "about": "Updated while live: students, stress, anxiety and sleep, at your pace.",
-        "specialties": ["Anxiety", "Sleep", "Stress"], "languages": ["English", "Urdu"], "sessionFee": 3500})
+        "specialties": ["Anxiety", "Sleep", "Stress"], "gender": "female", "languages": ["English", "Urdu"], "sessionFee": 3500})
     pub = httpx.get(f"{FS}/therapists/{tid}").json()["fields"]["profile"]["mapValue"]["fields"]
     check("M3: edits to a live profile are public immediately",
           r.status_code == 200 and r.json()["live"] is True and pub["sessionFee"]["integerValue"] == "3500", r.text)
     r = client.put("/therapists/me/profile", headers=h(ttok), json={
-        "title": "Clinical psychologist", "about": "short", "specialties": ["Anxiety"], "languages": ["English"]})
+        "title": "Clinical psychologist", "about": "short", "specialties": ["Anxiety"], "gender": "female", "languages": ["English"]})
     check("M3: live profile can't be saved incomplete", r.status_code == 400 and "live" in r.json()["detail"], r.text)
     r = client.put("/therapists/me/schedule", headers=h(ttok), json={"sessionMinutes": 50, "bufferMinutes": 10, "weekly": {}})
     check("M3: live profile can't drop all hours", r.status_code == 400, r.text)
@@ -326,6 +330,8 @@ def main():
     # ---------------- M4: clients, booking, request handling
     from concurrent.futures import ThreadPoolExecutor
     from app import appointments as ap
+    from app import booking_rules as rules
+    from app.slots import slot_booked
 
     def new_client(name):
         u = fb_auth().create_user(email=f"e2e-user-{name.lower()}-{tag}@example.com", display_name=name)
@@ -336,6 +342,11 @@ def main():
         check(f"M4: {name} init as app user", r.status_code == 200, r.text)
         return u.uid, custom_signin(fb_auth().create_custom_token(u.uid).decode())
 
+    def tick_understand(uid, tok):
+        """The app's "I understand" tick, written as the client."""
+        return httpx.patch(f"{FS}/users/{uid}/consents/bookingRules", headers=h(tok), json={"fields": {
+            "type": {"stringValue": "bookingRules"}, "noticeVersion": {"integerValue": str(rules.VERSION)}}}).status_code
+
     r = client.post("/users/me/init", headers=h(ttok), json={"displayName": "x"})
     check("M4: therapist account can't become an app user (409)", r.status_code == 409, r.text)
     u1, u1tok = new_client("Sara")
@@ -344,7 +355,7 @@ def main():
 
     now_utc = datetime.now(ZoneInfo("UTC"))
     free = [s for s in db().collection(f"therapists/{tid}/availability").where("start", ">=", now_utc + timedelta(hours=2)).order_by("start").stream()
-            if not ap.slot_booked(s.to_dict())]
+            if not slot_booked(s.to_dict())]
     sA, sB, sC, sD, sE = (s.id for s in free[:5])
     slot = lambda sid: db().document(f"therapists/{tid}/availability/{sid}").get().to_dict()
     appt = lambda aid: db().document(f"appointments/{aid}").get().to_dict()
@@ -352,8 +363,9 @@ def main():
 
     r = client.post("/appointments", headers=h(ttok), json={"therapistId": tid, "slotId": sA})
     check("M4: therapists can't book (403)", r.status_code == 403, r.text)
-    r = book(u1tok, sA, mode="in_person")
-    check("M4: wrong mode for an online-only slot (400)", r.status_code == 400, r.text)
+    r = book(u1tok, sA)
+    check("B2: client reads how booking works first (428)", r.status_code == 428, r.text)
+    check("B2: clients record their own agreement", tick_understand(u1, u1tok) == 200 and tick_understand(u2, u2tok) == 200)
     r = book(u1tok, sA, note="Exam stress")
     check("M4: client books a free slot (201, Pending)", r.status_code == 201 and r.json()["status"] == "Pending", r.text)
     aA = r.json()["appointmentId"]
@@ -384,10 +396,6 @@ def main():
     created_paths.extend(f"appointments/{x.id}" for x in bB)
     aB, winner = bB[0].id, bB[0].get("userId")
 
-    db().document(f"therapists/{tid}/availability/{sE}").update({"mode": "both"})
-    r = book(u2tok if winner == u1 else u1tok, sE)
-    check("M4: 'both' slot needs a mode choice (400)", r.status_code == 400, r.text)
-
     client.post("/therapists/me/publish", headers=h(ttok), json={"published": False})
     r = book(u2tok, sC)
     check("M4: hidden therapist can't be booked (404)", r.status_code == 404, r.text)
@@ -408,18 +416,26 @@ def main():
     r = client.post(f"/appointments/{aA}/accept", headers=h(u1tok))
     check("M4: client can't accept (403)", r.status_code == 403, r.text)
     r = client.post(f"/appointments/{aA}/accept", headers=h(ttok))
-    check("M4: therapist accepts (Confirmed, session 1)",
-          r.status_code == 200 and r.json()["status"] == "Confirmed" and r.json()["sessionNumber"] == 1, r.text)
-    nid = r.json()["notebookId"]
+    check("B2: accepting waits for payment, with a deadline",
+          r.status_code == 200 and r.json()["status"] == "Accepted" and appt(aA)["payBy"] <= appt(aA)["start"], r.text)
+    r = client.post(f"/appointments/{aA}/accept", headers=h(ttok))
+    check("M4: accept twice (409)", r.status_code == 409, r.text)
+    r = client.post(f"/appointments/{aA}/pay", headers=h(u2tok), json={"amount": 3500})
+    check("B2: a stranger can't pay for it (404)", r.status_code == 404, r.text)
+    r = client.post(f"/appointments/{aA}/pay", headers=h(u1tok), json={"amount": 3500})
+    a = appt(aA)
+    check("B2: paying books the session", r.status_code == 200 and a["status"] == "Confirmed" and a["money"]["held"] == 3500, r.text)
+    nid = a["notebookId"]
     created_paths.append(f"notebooks/{nid}")
     page = db().document(f"notebooks/{nid}/pages/{aA}").get()
     nb = db().document(f"notebooks/{nid}").get().to_dict()
-    check("M4: accept creates notebook + encrypted session page",
+    check("M4: booking creates notebook + encrypted session page",
           page.exists and nb["therapistId"] == tid and nb["clientId"] == u1 and isinstance(page.get("contentEnc"), (bytes, str))
-          and page.get("title").startswith("Session 1"), str(page.to_dict() if page.exists else None))
+          and page.get("title").startswith("Session 1") and a["sessionNumber"] == 1, str(page.to_dict() if page.exists else None))
     check("rules: notebooks not readable from the client SDK", fs_get(f"notebooks/{nid}", ttok) == 403)
-    r = client.post(f"/appointments/{aA}/accept", headers=h(ttok))
-    check("M4: accept twice (409)", r.status_code == 409, r.text)
+    check("rules: the payment ledger is backend only",
+          fs_get(f"payments/{aA}-advance", u1tok) == 403 and fs_get(f"payments/{aA}-advance", ttok) == 403
+          and db().document(f"payments/{aA}-advance").get().get("amount") == 3500)
     notes = [x.to_dict() for x in db().collection("notifications").where("recipientId", "==", u1).stream()]
     check("M4: client notified of acceptance", any(n["type"] == "booking_accepted" for n in notes), str(notes))
     tnotes = [x.to_dict() for x in db().collection("notifications").where("recipientId", "==", tid).stream()]
@@ -431,51 +447,53 @@ def main():
 
     r = client.post(f"/appointments/{aA}/reschedule", headers=h(u1tok), json={"slotId": sC})
     a = appt(aA)
-    check("M4: client reschedules a confirmed session -> Pending at new time",
-          r.status_code == 200 and a["status"] == "Pending" and a["slotId"] == sC and a["start"] == slot(sC)["start"], r.text)
-    check("M4: reschedule frees the old slot and books the new one",
-          slot(sA)["booked"] is False and slot(sC)["booked"] is True and slot(sC)["appointmentId"] == aA)
-    check("M4: unused session page dropped on reschedule", not db().document(f"notebooks/{nid}/pages/{aA}").get().exists)
-    client.post(f"/appointments/{aA}/accept", headers=h(ttok))
-    r = client.post(f"/appointments/{aA}/cancel", headers=h(ttok), json={"reason": "Unwell"})
+    if a["start"] - now_utc > timedelta(hours=2, minutes=5):
+        check("B2: a reschedule request keeps the original and holds the new time",
+              r.status_code == 200 and a["status"] == "Confirmed" and a["slotId"] == sA and slot(sA)["booked"] and slot(sC)["booked"], r.text)
+        r = client.post(f"/appointments/{aA}/offer", headers=h(ttok), json={"slotIds": [sD, sE], "note": "Later?"})
+        check("B2: therapist offers other times", r.status_code == 200 and slot(sC)["booked"] is False and slot(sD)["booked"]
+              and slot(sE)["booked"], r.text)
+        r = client.post(f"/appointments/{aA}/pick", headers=h(u1tok), json={"slotId": sD})
+        a = appt(aA)
+        check("B2: the picked time replaces the original; the payment carries over",
+              r.status_code == 200 and a["slotId"] == sD and a["start"] == slot(sD)["start"] and a["money"]["held"] == 3500
+              and [slot(x)["booked"] for x in (sA, sC, sD, sE)] == [False, False, True, False], r.text)
+        check("B2: its notebook page moved along",
+              db().document(f"notebooks/{nid}/pages/{aA}").get().get("sessionStart") == a["start"])
+    r = client.get(f"/appointments/{aA}/options", headers=h(ttok))
+    check("B2: therapist sees what cancelling costs first", r.status_code == 200 and r.json()["cancel"]["weight"] in (0.25, 0.5, 1), r.text)
+    weight = r.json()["cancel"]["weight"]
+    r = client.post(f"/appointments/{aA}/cancel", headers=h(ttok), json={"reason": "Unwell", "expect": weight})
     a = appt(aA)
-    check("M4: therapist cancels a confirmed session", r.status_code == 200 and a["status"] == "Cancelled" and a["cancelledBy"] == "therapist", r.text)
-    check("M4: cancel frees the slot", slot(sC)["booked"] is False)
+    check("M4: therapist cancels a booked session: full refund, counted",
+          r.status_code == 200 and a["status"] == "Cancelled" and a["cancelledBy"] == "therapist"
+          and a["money"]["refund"] == 3500 and a["broken"][0]["weight"] == weight, r.text)
+    check("M4: cancel frees the slot", slot(a["slotId"])["booked"] is False)
+    r = client.get("/therapists/me/reliability", headers=h(ttok))
+    check("B2: reliability shows it, no badge before 10 sessions",
+          r.status_code == 200 and r.json()["band"] == "new" and r.json()["broken"] == weight, r.text)
+    r = client.get("/therapists/free-around", headers=h(u1tok), params={"at": a["start"].isoformat(), "exclude": tid})
+    check("B2: other therapists free around that time", r.status_code == 200 and isinstance(r.json()["therapists"], list)
+          and all(x["therapistId"] != tid for x in r.json()["therapists"]), r.text[:300])
     r = client.post(f"/appointments/{aA}/cancel", headers=h(u1tok), json={})
     check("M4: can't cancel twice (409)", r.status_code == 409, r.text)
     r = client.post(f"/appointments/{aA}/cancel", headers=h(u2tok), json={})
     check("M4: stranger can't cancel (404)", r.status_code == 404, r.text)
 
-    # in-person close-out and the ticker, with appointments placed in the past
-    def seed(minutes_from_now, mode, status, slot_id=None):
+    # the ticker, with appointments placed directly
+    def seed(minutes_from_now, status, slot_id=None):
         start = datetime.now(ZoneInfo("UTC")) + timedelta(minutes=minutes_from_now)
         ref = db().collection("appointments").document()
         ref.set({"userId": u2, "userDisplayName": "Bilal", "therapistId": tid, "therapistName": "Dr. E2E Test",
                  "slotId": slot_id or f"e2e-{ref.id}", "start": start, "end": start + timedelta(minutes=50),
-                 "mode": mode, "status": status, "note": ""})
+                 "status": status, "note": "", "fee": 3500, "replyBy": start})
         created_paths.append(f"appointments/{ref.id}")
         return ref.id
-    x = seed(-20, "in_person", "Confirmed")
-    r = client.post(f"/appointments/{x}/complete", headers=h(ttok))
-    check("M4: in-person session marked completed after start", r.status_code == 200 and appt(x)["status"] == "Completed", r.text)
-    x = seed(-5, "in_person", "Confirmed")
-    r = client.post(f"/appointments/{x}/no-show", headers=h(ttok))
-    check("M4: no-show refused inside the grace period (409)", r.status_code == 409, r.text)
-    x = seed(-20, "in_person", "Confirmed")
-    r = client.post(f"/appointments/{x}/no-show", headers=h(ttok))
-    check("M4: no-show after the grace period", r.status_code == 200 and appt(x)["status"] == "No-show", r.text)
-    x = seed(30, "in_person", "Confirmed")
-    r = client.post(f"/appointments/{x}/complete", headers=h(ttok))
-    check("M4: can't complete before the start (409)", r.status_code == 409, r.text)
-    x = seed(-20, "online", "Ready")
-    r = client.post(f"/appointments/{x}/complete", headers=h(ttok))
-    check("M4: online sessions aren't completed by hand (400)", r.status_code == 400, r.text)
-
-    soon = seed(5, "online", "Confirmed")
+    soon = seed(5, "Confirmed")
     db().document(f"therapists/{tid}/availability/{sD}").update({"booked": True})
-    stale = seed(-1, "online", "Pending", slot_id=sD)
+    stale = seed(-1, "Pending", slot_id=sD)
     db().document(f"therapists/{tid}/availability/{sD}").update({"appointmentId": stale})
-    later = seed(120, "online", "Confirmed")
+    later = seed(120, "Confirmed")
     ap.tick()
     check("M4: ticker opens the join window (Confirmed -> Ready)", appt(soon)["status"] == "Ready" and appt(later)["status"] == "Confirmed")
     check("M4: ticker expires unanswered requests and frees the slot",
@@ -532,6 +550,12 @@ def cleanup():
             db().recursive_delete(s.reference)
     for s in db().collection("therapists").where("profile.fullName", "==", "Dr. E2E Test").stream():
         db().recursive_delete(s.reference)
+    for uid in created_users:
+        for s in db().collection("payments").where("therapistId", "==", uid).stream():
+            s.reference.delete()
+        for s in db().collection("identities").where("therapistIds", "array_contains", uid).stream():
+            if set(s.get("therapistIds")) <= set(created_users):
+                s.reference.delete()
     left = [c.id for c in db().collections()]
     print("  collections left:", left, "| users left:", len(fb_auth().list_users().users))
 

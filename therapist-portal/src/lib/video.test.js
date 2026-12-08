@@ -3,7 +3,6 @@ import { closedMessage, deviceError, fmtCountdown, fmtElapsed, joinPhase, opensA
 
 const at = (iso) => new Date(iso)
 const appt = (over = {}) => ({
-  mode: 'online',
   status: 'Confirmed',
   start: at('2026-12-03T12:00:00Z'),
   end: at('2026-12-03T12:50:00Z'),
@@ -25,17 +24,19 @@ describe('when the room can be joined (section 3.15)', () => {
   it('is closed for finished, cancelled and unanswered appointments', () => {
     for (const status of ['Completed', 'No-show', 'Cancelled', 'Rejected'])
       expect(joinPhase(appt({ status }), at('2026-12-03T12:00:00Z'))).toBe('closed')
-    expect(joinPhase(appt({ status: 'Pending' }), at('2026-12-03T12:00:00Z'))).toBe('pending')
-    expect(joinPhase(appt({ mode: 'in_person' }), at('2026-12-03T12:00:00Z'))).toBe('in_person')
+    for (const status of ['Pending', 'Offered', 'Accepted'])
+      expect(joinPhase(appt({ status }), at('2026-12-03T12:00:00Z'))).toBe('pending')
     expect(joinPhase(null, at('2026-12-03T12:00:00Z'))).toBe('missing')
   })
 
   it('explains why a session is closed', () => {
     expect(closedMessage(appt({ status: 'Completed' }))).toBe('This session has ended.')
     expect(closedMessage(appt({ status: 'No-show', noShowBy: 'user' }))).toMatch(/client didn't join/)
-    expect(closedMessage(appt({ status: 'No-show', noShowBy: 'both' }))).toBe('This session was recorded as a no-show.')
+    expect(closedMessage(appt({ status: 'No-show', noShowBy: 'both' }))).toBe('Nobody joined this session.')
+    expect(closedMessage(appt({ status: 'No-show', noShowBy: 'therapist' }))).toBe("You didn't join this session.")
     expect(closedMessage(appt({ status: 'Cancelled' }))).toMatch(/cancelled/)
-    expect(closedMessage(appt({ status: 'Pending' }))).toMatch(/Accept it/)
+    expect(closedMessage(appt({ status: 'Pending' }))).toMatch(/Answer it/)
+    expect(closedMessage(appt({ status: 'Accepted' }))).toMatch(/hasn't paid/)
   })
 })
 

@@ -18,6 +18,69 @@ int? _int(Object? v) => v is num ? v.toInt() : null;
 
 String _str(Object? v) => v is String ? v.trim() : '';
 
+/// The share of booked sessions a therapist kept in the last 90 days
+/// (booking policy, section 8). The backend works it out.
+class Reliability {
+  const Reliability({this.sessions = 0, this.broken = 0, this.score, this.band = 'new'});
+
+  final int sessions;
+  final double broken;
+  final double? score; // null until there are enough sessions
+  final String band; // new | green | orange | red | suspend
+
+  static Reliability fromMap(Object? v) {
+    if (v is! Map) return const Reliability();
+    return Reliability(
+      sessions: _int(v['sessions']) ?? 0,
+      broken: (v['broken'] as num?)?.toDouble() ?? 0,
+      score: (v['score'] as num?)?.toDouble(),
+      band: _str(v['band']).isEmpty ? 'new' : _str(v['band']),
+    );
+  }
+
+  /// Whole percent, rounded down so 97.9 never reads as 98.
+  int? get percent => score?.floor();
+}
+
+/// The average and how many 1-star to 5-star reviews there are.
+class ReviewSummary {
+  const ReviewSummary({this.stars = const [0, 0, 0, 0, 0], this.average});
+
+  final List<int> stars;
+  final double? average;
+
+  int get count => stars.fold(0, (a, b) => a + b);
+
+  static ReviewSummary fromMap(Object? v) {
+    final stars = v is Map && v['stars'] is List
+        ? [for (final n in v['stars'] as List) n is num ? n.toInt() : 0]
+        : const <int>[];
+    if (stars.length != 5) return const ReviewSummary();
+    return ReviewSummary(stars: stars, average: ((v as Map)['average'] as num?)?.toDouble());
+  }
+}
+
+/// One public review: stars, words and the month. Never who wrote it.
+class Review {
+  const Review({required this.id, required this.stars, this.text = '', this.month});
+
+  final String id;
+  final int stars;
+  final String text;
+  final DateTime? month;
+
+  factory Review.fromMap(String id, Map<String, dynamic> d) => Review(
+        id: id,
+        stars: (_int(d['stars']) ?? 0).clamp(0, 5),
+        text: _str(d['text']),
+        month: DateTime.tryParse('${_str(d['month'])}-01'),
+      );
+}
+
+/// The version of the booking rules clients and therapists agree to
+/// (api/app/booking_rules.py).
+const bookingRulesVersion = 2;
+
 /// A Verified therapist's public profile (therapists/{tid}, section 3.12).
 class Therapist {
   const Therapist({
@@ -32,9 +95,12 @@ class Therapist {
     this.languages = const [],
     this.sessionFee,
     this.city = '',
-    this.clinicAddress = '',
+    this.gender = '',
     this.sessionMinutes = 50,
-    this.modes = const {'online'},
+    this.agreedToRules = false,
+    this.pausedUntil,
+    this.reliability = const Reliability(),
+    this.reviews = const ReviewSummary(),
   });
 
   final String id;
@@ -48,20 +114,17 @@ class Therapist {
   final List<String> languages;
   final int? sessionFee;
   final String city;
-  final String clinicAddress;
+  final String gender; // female | male | unspecified, '' before it was asked
   final int sessionMinutes;
-  final Set<String> modes; // modes in the weekly schedule: online, in_person, both
+  final bool agreedToRules;
+  final DateTime? pausedUntil; // no new bookings until then (year 9999: for good)
+  final Reliability reliability;
+  final ReviewSummary reviews;
 
   factory Therapist.fromMap(String id, Map<String, dynamic> d) {
     final p = (d['profile'] as Map?)?.cast<String, dynamic>() ?? const {};
     final sched = (d['schedule'] as Map?)?.cast<String, dynamic>() ?? const {};
-    final modes = <String>{};
-    for (final ranges in ((sched['weekly'] as Map?) ?? const {}).values) {
-      for (final r in (ranges is List ? ranges : const [])) {
-        final m = r is Map ? r['mode'] : null;
-        if (m is String) modes.add(m);
-      }
-    }
+    final rules = (d['bookingRules'] as Map?) ?? const {};
     return Therapist(
       id: id,
       fullName: _str(p['fullName']),
@@ -74,11 +137,18 @@ class Therapist {
       languages: _strings(p['languages']),
       sessionFee: _int(p['sessionFee']),
       city: _str(p['city']),
-      clinicAddress: _str(p['clinicAddress']),
+      gender: _str(p['gender']),
       sessionMinutes: _int(sched['sessionMinutes']) ?? 50,
-      modes: modes.isEmpty ? const {'online'} : modes,
+      agreedToRules: rules['version'] == bookingRulesVersion,
+      pausedUntil: asDate(d['bookingsPausedUntil']),
+      reliability: Reliability.fromMap(d['reliability']),
+      reviews: ReviewSummary.fromMap(d['reviews']),
     );
   }
+
+  /// Whether a new request can be sent. The backend checks the same things.
+  bool takesBookings(DateTime now) =>
+      (sessionFee ?? 0) > 0 && agreedToRules && !(pausedUntil?.isAfter(now) ?? false);
 
   String get professionLabel => switch (profession) {
         'psychiatrist' => 'Psychiatrist',
@@ -93,16 +163,6 @@ class Therapist {
     return profession == 'psychiatrist' ? 'License verified with PMDC' : 'Degree verified with HEC';
   }
 
-  bool get offersOnline => modes.contains('online') || modes.contains('both');
-  bool get offersInPerson => modes.contains('in_person') || modes.contains('both');
-
-  String get modesText {
-    if (offersOnline && offersInPerson) return 'Video or in person';
-    return offersInPerson ? 'In person' : 'Video';
-  }
-
-  String get place => [clinicAddress, city].where((s) => s.isNotEmpty).join(', ');
-
   /// Every word of the query appears somewhere in the profile.
   bool matches(String query) {
     final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
@@ -110,53 +170,145 @@ class Therapist {
     final hay = [fullName, title, professionLabel, about, city, ...specialties, ...languages].join(' ').toLowerCase();
     return words.every(hay.contains);
   }
+}
 
-  /// Tags a client can filter by (the chips on the discovery screen).
-  List<String> get tags => [...specialties, ...languages];
+/// A therapist with an open time close to a session that fell through.
+class FreeAround {
+  const FreeAround({
+    required this.therapistId,
+    required this.name,
+    required this.title,
+    required this.fee,
+    required this.slotId,
+    required this.start,
+  });
+
+  final String therapistId;
+  final String name;
+  final String title;
+  final int fee;
+  final String slotId;
+  final DateTime start;
+
+  static FreeAround? fromJson(Map<String, dynamic> j) {
+    final start = asDate(j['start']);
+    if (start == null) return null;
+    return FreeAround(
+      therapistId: _str(j['therapistId']),
+      name: _str(j['name']),
+      title: _str(j['title']),
+      fee: _int(j['fee']) ?? 0,
+      slotId: _str(j['slotId']),
+      start: start,
+    );
+  }
 }
 
 /// A bookable time (therapists/{tid}/availability/{slotId}). Slots are
 /// public, so they only say whether they're taken, never by whom.
 class Slot {
-  const Slot({required this.id, required this.start, required this.end, this.mode = 'online', this.booked = false});
+  const Slot({required this.id, required this.start, required this.end, this.booked = false});
 
   final String id;
   final DateTime start;
   final DateTime end;
-  final String mode; // online | in_person | both
   final bool booked;
 
   static Slot? fromMap(String id, Map<String, dynamic> d) {
     final start = asDate(d['start']), end = asDate(d['end']);
     if (start == null || end == null) return null;
-    return Slot(
-      id: id,
-      start: start,
-      end: end,
-      mode: _str(d['mode']).isEmpty ? 'online' : _str(d['mode']),
-      // `bookedBy` is how slots looked before they stopped naming the client.
-      booked: d['booked'] == true || d['bookedBy'] != null,
-    );
+    return Slot(id: id, start: start, end: end, booked: d['booked'] == true);
   }
 
-  bool get online => mode == 'online' || mode == 'both';
-  bool get inPerson => mode == 'in_person' || mode == 'both';
+  /// Times inside an offer or a reschedule: [{slotId, start, end}].
+  static List<Slot> listFrom(Object? v) => [
+        if (v is List)
+          for (final s in v)
+            if (s is Map) ?fromMap(_str(s['slotId']), s.cast<String, dynamic>()),
+      ];
 }
 
-/// Appointment statuses (section 3.12); the backend sets them.
+/// Appointment statuses; the backend sets them.
 abstract final class ApptStatus {
-  static const pending = 'Pending';
-  static const confirmed = 'Confirmed';
-  static const rejected = 'Rejected';
+  static const pending = 'Pending'; // waiting for the therapist
+  static const offered = 'Offered'; // the therapist suggested other times
+  static const accepted = 'Accepted'; // waiting for payment
+  static const confirmed = 'Confirmed'; // paid: the session is booked
   static const ready = 'Ready';
   static const inProgress = 'In progress';
   static const completed = 'Completed';
   static const noShow = 'No-show';
   static const cancelled = 'Cancelled';
+  static const rejected = 'Rejected';
 
-  static const upcoming = {pending, confirmed, ready, inProgress};
-  static const changeable = {pending, confirmed, ready};
-  static const joinable = {confirmed, ready, inProgress};
+  static const booked = {confirmed, ready};
+  static const upcoming = {pending, offered, accepted, confirmed, ready, inProgress};
+}
+
+/// The one open reschedule of a booked session.
+class Change {
+  const Change({
+    required this.byClient,
+    required this.offered,
+    required this.slots,
+    this.note = '',
+    this.replyBy,
+    this.percent,
+  });
+
+  final bool byClient;
+
+  /// The therapist has put times on the table, so the client decides.
+  final bool offered;
+  final List<Slot> slots; // the time the client asked for, or the times on offer
+  final String note;
+  final DateTime? replyBy; // the therapist's deadline for the client's request
+  final int? percent; // the refund rate locked when the client asked
+
+  static Change? fromMap(Object? v) {
+    if (v is! Map) return null;
+    return Change(
+      byClient: v['by'] == 'user',
+      offered: v['state'] == 'offered',
+      slots: Slot.listFrom(v['slots']),
+      note: _str(v['note']),
+      replyBy: asDate(v['replyBy']),
+      percent: _int(v['percent']),
+    );
+  }
+}
+
+/// Where the payment went once the booking ended.
+class Money {
+  const Money({this.paid = 0, this.refund = 0, this.refundBy});
+
+  final int paid;
+  final int refund;
+  final DateTime? refundBy;
+
+  static Money? fromMap(Object? v) => v is! Map
+      ? null
+      : Money(paid: _int(v['paid']) ?? 0, refund: _int(v['refund']) ?? 0, refundBy: asDate(v['refundBy']));
+}
+
+/// The therapist ended the session before its planned end. The client is asked
+/// whether that was fine with them; the payment is held until they say.
+class EarlyEnd {
+  const EarlyEnd({required this.state, required this.minutes, this.refund = 0, this.answerBy});
+
+  final String state; // asked | agreed | not_agreed | no_answer
+  final int minutes;
+  final int refund; // what the client gets back if they didn't agree
+  final DateTime? answerBy;
+
+  static EarlyEnd? fromMap(Object? v) => v is! Map
+      ? null
+      : EarlyEnd(
+          state: _str(v['state']),
+          minutes: _int(v['minutes']) ?? 0,
+          refund: _int(v['refund']) ?? 0,
+          answerBy: asDate(v['answerBy']),
+        );
 }
 
 class Appointment {
@@ -168,15 +320,27 @@ class Appointment {
     required this.slotId,
     required this.start,
     required this.end,
-    required this.mode,
     required this.status,
+    this.fee = 0,
     this.note = '',
+    this.replyBy,
+    this.payBy,
+    this.bookedAt,
+    this.offer = const [],
+    this.offerNote = '',
+    this.change,
+    this.lockedPercent,
+    this.lockedUntil,
+    this.previousStart,
+    this.movedBy = '',
+    this.money,
     this.rating,
     this.rejectMessage = '',
+    this.closedReason = '',
     this.cancelledBy = '',
     this.cancelReason = '',
     this.noShowBy = '',
-    this.rescheduledFrom,
+    this.earlyEnd,
   });
 
   final String id;
@@ -186,19 +350,32 @@ class Appointment {
   final String slotId;
   final DateTime start;
   final DateTime end;
-  final String mode; // online | in_person
   final String status;
+  final int fee; // fixed when the request was sent
   final String note;
+  final DateTime? replyBy;
+  final DateTime? payBy;
+  final DateTime? bookedAt; // when it was paid, or requested while it isn't
+  final List<Slot> offer; // other times offered instead of the requested one
+  final String offerNote;
+  final Change? change;
+  final int? lockedPercent; // after the therapist couldn't move it: this rate until [lockedUntil]
+  final DateTime? lockedUntil;
+  final DateTime? previousStart;
+  final String movedBy; // user | therapist
+  final Money? money;
   final int? rating;
   final String rejectMessage;
+  final String closedReason;
   final String cancelledBy; // user | therapist | system
   final String cancelReason;
-  final String noShowBy; // user | therapist | both
-  final DateTime? rescheduledFrom;
+  final String noShowBy; // user | therapist | both | unknown
+  final EarlyEnd? earlyEnd;
 
   static Appointment? fromMap(String id, Map<String, dynamic> d) {
     final start = asDate(d['start']), end = asDate(d['end']);
     if (start == null || end == null) return null;
+    final offer = d['offer'], lock = d['lockedRefund'];
     return Appointment(
       id: id,
       userId: _str(d['userId']),
@@ -207,28 +384,100 @@ class Appointment {
       slotId: _str(d['slotId']),
       start: start,
       end: end,
-      mode: _str(d['mode']).isEmpty ? 'online' : _str(d['mode']),
       status: _str(d['status']),
+      fee: _int(d['fee']) ?? 0,
       note: _str(d['note']),
+      replyBy: asDate(d['replyBy']),
+      payBy: asDate(d['payBy']),
+      bookedAt: asDate(d['paidAt']) ?? asDate(d['createdAt']),
+      offer: offer is Map ? Slot.listFrom(offer['slots']) : const [],
+      offerNote: offer is Map ? _str(offer['note']) : '',
+      change: Change.fromMap(d['change']),
+      lockedPercent: lock is Map ? _int(lock['percent']) : null,
+      lockedUntil: lock is Map ? asDate(lock['until']) : null,
+      previousStart: asDate(d['previousStart']),
+      movedBy: _str(d['movedBy']),
+      money: Money.fromMap(d['money']),
       rating: _int(d['rating']),
       rejectMessage: _str(d['rejectMessage']),
+      closedReason: _str(d['closedReason']),
       cancelledBy: _str(d['cancelledBy']),
       cancelReason: _str(d['cancelReason']),
       noShowBy: _str(d['noShowBy']),
-      rescheduledFrom: asDate(d['rescheduledFrom']),
+      earlyEnd: EarlyEnd.fromMap(d['earlyEnd']),
     );
   }
 
-  bool get online => mode == 'online';
+  int get minutes => end.difference(start).inMinutes;
   bool get isUpcoming => ApptStatus.upcoming.contains(status);
 
-  /// Reschedule and cancel are allowed until the start time (FR10.6, FR10.7).
-  bool canChange(DateTime now) => ApptStatus.changeable.contains(status) && now.isBefore(start);
+  /// Paid for, and not started yet.
+  bool isBooked(DateTime now) => ApptStatus.booked.contains(status) && now.isBefore(start);
+
+  /// After the therapist couldn't reschedule, the client can still cancel at
+  /// the rate from when they asked (policy section 5).
+  bool hasLockedRate(DateTime now) => lockedPercent != null && (lockedUntil?.isAfter(now) ?? false);
+
+  /// The client has something to decide or pay.
+  bool needsClient(DateTime now) =>
+      status == ApptStatus.offered ||
+      status == ApptStatus.accepted ||
+      asksEarlyEnd(now) ||
+      (isBooked(now) && ((change?.offered ?? false) || hasLockedRate(now)));
+
+  /// The session ended early and the client can still say if they agreed.
+  bool asksEarlyEnd(DateTime now) => earlyEnd?.state == 'asked' && (earlyEnd!.answerBy?.isAfter(now) ?? true);
 
   bool get canRate => status == ApptStatus.completed && rating == null;
 }
 
-enum JoinKind { none, notConfirmed, tooEarly, open, rejoin }
+/// How the refund changes over time ("Why this amount?").
+class RefundStep {
+  const RefundStep({required this.until, required this.percent, required this.refund});
+
+  final DateTime until;
+  final int percent;
+  final int refund;
+}
+
+/// What cancelling or rescheduling would do right now (GET /appointments/{id}/options).
+/// The app never works these out itself.
+class ChangeOptions {
+  const ChangeOptions({
+    this.canCancel = false,
+    this.canReschedule = false,
+    this.rescheduleBlocked = '',
+    this.refund = 0,
+    this.percent = 0,
+    this.why = '',
+    this.timeline = const [],
+  });
+
+  final bool canCancel;
+  final bool canReschedule;
+  final String rescheduleBlocked;
+  final int refund;
+  final int percent;
+  final String why; // over_24h | 24h_to_2h | under_2h | grace | locked | capped | therapist_asked
+  final List<RefundStep> timeline;
+
+  factory ChangeOptions.fromJson(Map<String, dynamic> j) => ChangeOptions(
+        canCancel: j['canCancel'] == true,
+        canReschedule: j['canReschedule'] == true,
+        rescheduleBlocked: _str(j['rescheduleBlocked']),
+        refund: _int(j['refund']) ?? 0,
+        percent: _int(j['percent']) ?? 0,
+        why: _str(j['why']),
+        timeline: [
+          if (j['timeline'] is List)
+            for (final s in j['timeline'] as List)
+              if (s is Map && asDate(s['until']) != null)
+                RefundStep(until: asDate(s['until'])!, percent: _int(s['percent']) ?? 0, refund: _int(s['refund']) ?? 0),
+        ],
+      );
+}
+
+enum JoinKind { none, tooEarly, open, rejoin }
 
 /// Whether the client can join the video call now (section 3.15 step 2).
 class JoinState {
@@ -242,10 +491,8 @@ class JoinState {
 }
 
 JoinState joinStateFor(Appointment a, DateTime now, {int windowMin = 10}) {
-  if (!a.online) return const JoinState(JoinKind.none);
   if (a.status == ApptStatus.inProgress) return const JoinState(JoinKind.rejoin);
-  if (a.status == ApptStatus.pending) return const JoinState(JoinKind.notConfirmed);
-  if (a.status == ApptStatus.confirmed || a.status == ApptStatus.ready) {
+  if (ApptStatus.booked.contains(a.status)) {
     final opens = a.start.subtract(Duration(minutes: windowMin));
     return now.isBefore(opens) ? JoinState(JoinKind.tooEarly, opens) : JoinState(JoinKind.open, opens);
   }

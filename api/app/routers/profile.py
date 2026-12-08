@@ -14,14 +14,15 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .. import audit, slots
+from .. import appointments as ap
+from .. import audit, reliability, slots
+from .. import booking_rules as rules
 from ..firebase import SERVER_TIMESTAMP, db
 from ..security import VERIFIED, Principal, therapist
 
 router = APIRouter(prefix="/therapists/me", tags=["profile"])
 
 HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-Mode = Literal["online", "in_person", "both"]
 
 
 def _clean_tags(v: list[str], max_items: int) -> list[str]:
@@ -39,13 +40,13 @@ def _clean_tags(v: list[str], max_items: int) -> list[str]:
 # ---------------------------------------------------------------- profile
 class ProfileIn(BaseModel):
     title: str = Field(min_length=3, max_length=60)
+    gender: Literal["", "female", "male", "unspecified"] = ""  # unspecified: prefers not to say
     yearsExperience: int | None = Field(None, ge=0, le=60)
     about: str = Field("", max_length=800)
     specialties: list[str] = []
     languages: list[str] = []
-    sessionFee: int | None = Field(None, ge=0, le=100000)
+    sessionFee: int | None = Field(None, ge=1, le=100000)
     city: str = Field("", max_length=60)
-    clinicAddress: str = Field("", max_length=200)
 
     @field_validator("specialties")
     @classmethod
@@ -57,7 +58,7 @@ class ProfileIn(BaseModel):
     def _lang(cls, v):
         return _clean_tags(v, 6)
 
-    @field_validator("title", "about", "city", "clinicAddress")
+    @field_validator("title", "about", "city")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()
@@ -81,7 +82,8 @@ def _guard_live(p: Principal, profile: dict | None = None, schedule: dict | None
     if not t.get("published"):
         return
     after = {**t, "profile": profile or t.get("profile", {}), "schedule": schedule or t.get("schedule")}
-    missing = missing_for_publish(after)
+    # Only what this change takes away: a question added later doesn't block other edits.
+    missing = [m for m in missing_for_publish(after) if m not in missing_for_publish(t)]
     if missing:
         raise HTTPException(
             400,
@@ -94,7 +96,6 @@ def _guard_live(p: Principal, profile: dict | None = None, schedule: dict | None
 class Range(BaseModel):
     start: str
     end: str
-    mode: Mode = "online"
 
     @field_validator("start", "end")
     @classmethod
@@ -168,18 +169,38 @@ def missing_for_publish(t: dict) -> list[str]:
     missing = []
     if len(prof.get("title", "")) < 3:
         missing.append("a title")
+    if not prof.get("gender"):
+        missing.append("an answer for gender")
     if len(prof.get("about", "")) < 40:
         missing.append("an About section of at least 40 characters")
     if not prof.get("specialties"):
         missing.append("at least one specialty")
     if not prof.get("languages"):
         missing.append("at least one language")
-    ranges = [r for d in slots.DAYS for r in sched.get("weekly", {}).get(d, [])]
-    if not ranges:
+    if not prof.get("sessionFee"):
+        missing.append("a session fee")
+    if not any(sched.get("weekly", {}).get(d) for d in slots.DAYS):
         missing.append("weekly availability")
-    if any(r["mode"] != "online" for r in ranges) and not (prof.get("city") and prof.get("clinicAddress")):
-        missing.append("a city and clinic address for in-person sessions")
     return missing
+
+
+def agreed_to_rules(t: dict) -> bool:
+    return (t.get("bookingRules") or {}).get("version") == rules.VERSION
+
+
+@router.post("/booking-rules")
+def agree_to_rules(p: Principal = Depends(therapist)):
+    """Booking policy V2, section 9: therapists agree to the reply deadlines, the
+    reliability score, warnings and suspension before their profile goes live."""
+    db().collection("therapists").document(p.uid).update(
+        {"bookingRules": {"version": rules.VERSION, "agreedAt": SERVER_TIMESTAMP}, "updatedAt": SERVER_TIMESTAMP})
+    audit.log(p, f"Agreed to booking rules v{rules.VERSION}", "therapist", p.uid, p.name)
+    return {"version": rules.VERSION}
+
+
+@router.get("/reliability")
+def my_reliability(p: Principal = Depends(therapist)):
+    return reliability.overview(p.uid, p.therapist, ap.now())
 
 
 @router.post("/publish")
@@ -191,6 +212,8 @@ def publish(body: PublishIn, p: Principal = Depends(therapist)):
         missing = missing_for_publish(t)
         if missing:
             raise HTTPException(400, "Before publishing, add " + ", ".join(missing) + ".")
+        if not agreed_to_rules(t):
+            raise HTTPException(400, "Before publishing, read and agree to the booking rules.")
     if bool(t.get("published")) == body.published:
         return {"published": body.published}
     db().collection("therapists").document(p.uid).update(

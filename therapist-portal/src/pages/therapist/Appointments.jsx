@@ -1,173 +1,245 @@
 import { useState } from 'react'
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router'
 import { PageHeader } from '../../components/AppShell'
-import { Alert, Button, Chip, Field, Loading, Modal, Panel, Tabs } from '../../components/ui'
+import { ChangeModal, DeclineModal, OfferModal, WithdrawModal } from '../../components/BookingModals'
+import Icon from '../../components/Icon'
+import { Alert, Button, Chip, Loading, Panel, Tabs, Tile } from '../../components/ui'
 import StatusChip from '../../components/StatusChip'
 import { useAppointmentAction } from '../../lib/useAppointmentAction'
 import {
-  MODE_LABEL,
   S,
   UPCOMING,
-  canNoShow,
+  dayKey,
+  fmtDayHeading,
   fmtSlot,
+  fmtSpan,
+  fmtTime,
+  fmtWhen,
+  fmtWhenCap,
+  heldFor,
   isFollowUp,
-  needsClosing,
+  openTimes,
+  outcome,
+  requestLists,
+  rupees,
   sessionsByClient,
   useNow,
 } from '../../lib/appointments'
 
-function MessageModal({ a, kind, error, onClose, onSubmit }) {
-  const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const reject = kind === 'reject'
-  async function go() {
-    setBusy(true)
-    const ok = await onSubmit(text.trim())
-    if (ok) onClose()
-    else setBusy(false)
-  }
+const SOON = 3 * 3600e3
+const ENDED = [S.COMPLETED, S.NO_SHOW, S.CANCELLED, S.REJECTED]
+
+const LISTS = {
+  new: {
+    label: 'New bookings',
+    hint: "Answer within 24 hrs, or before the session if it's sooner. Unanswered requests close on their own.",
+    empty: 'No new requests. They show here as soon as a client asks for a time.',
+  },
+  move: {
+    label: 'Reschedule requests',
+    hint: "If you decline or don't answer, the session stays as booked.",
+    empty: 'No reschedule requests right now.',
+  },
+  pay: {
+    label: 'Waiting for payment',
+    hint: 'You accepted these. The time is held until the deadline, and the session is booked once the client pays.',
+    empty: 'Nobody is waiting to pay.',
+  },
+  offers: {
+    label: 'Your offers',
+    hint: 'The times you offered stay held until the client picks one or you withdraw.',
+    empty: 'You have no open offers.',
+  },
+}
+
+/** A deadline, and how long is left. */
+function Due({ at, now }) {
+  const left = at - now
   return (
-    <Modal title={reject ? `Reject ${a.userDisplayName}'s request` : `Cancel session with ${a.userDisplayName}`} onClose={onClose}>
-      <p className="wp">
-        {fmtSlot(a.start)} · {MODE_LABEL[a.mode]}.{' '}
-        {reject
-          ? 'The time becomes free for other clients again.'
-          : 'The client is told straight away and the time becomes free for others.'}
-      </p>
-      {error && <Alert tone="error">{error}</Alert>}
-      <Field
-        label={reject ? 'Message to the client (optional)' : 'Reason (shared with the client)'}
-        hint={reject ? 'For example, suggest another day that suits you.' : undefined}
-        textarea
-        maxLength={300}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        autoFocus
-      />
-      <div className="rowb end">
-        <Button variant="ghost" onClick={onClose}>Back</Button>
-        <Button variant="danger" busy={busy} disabled={!reject && text.trim().length < 3} onClick={go}>
-          {reject ? 'Reject request' : 'Cancel session'}
-        </Button>
-      </div>
-    </Modal>
+    <div className="dueb">
+      <strong className="nw">{fmtWhenCap(at, now)}</strong>
+      <span className={`due${left < SOON ? ' hot' : ''}`}>
+        <Icon name="clock" size={14} />
+        {fmtSpan(left)} left
+      </span>
+    </div>
   )
 }
 
-function ClientCell({ a, done }) {
+function clientTag(a, rows, done) {
   const n = done[a.userId] || 0
+  return n ? `${n} session${n === 1 ? '' : 's'}` : isFollowUp(a, rows) ? 'Booked before' : 'New client'
+}
+
+function ClientCell({ a, rows, done }) {
+  return (
+    <td data-l="Client">
+      <strong>{a.userDisplayName || 'Client'}</strong>
+      <small>{clientTag(a, rows, done)}</small>
+      {a.status === S.PENDING && a.note && <small className="qn">“{a.note}”</small>}
+    </td>
+  )
+}
+
+function Answer({ a, act, ask }) {
+  return (
+    <div className="rowb end nowrap">
+      <Button size="sm" busy={act.isBusy(a, 'accept')} onClick={() => act.run(a, 'accept')}>Accept</Button>
+      <Button size="sm" variant="sec" onClick={() => ask(a, 'offer')}>Offer times</Button>
+      <Button size="sm" variant="ghost" className="dang" onClick={() => ask(a, 'decline')}>Decline</Button>
+    </div>
+  )
+}
+
+function Asked({ label, a, now }) {
+  return (
+    <td data-l={label}>
+      <span className="nw">{fmtWhenCap(a.start, now)}</span>
+      <small>{rupees(a.fee)}</small>
+    </td>
+  )
+}
+
+function OfferedFor({ a, now }) {
+  return (
+    <td data-l="For">
+      {!a.change ? 'New booking' : a.change.by === 'therapist' ? 'You asked to reschedule' : 'Their reschedule request'}
+      <small>{a.change ? 'Booked for' : 'Asked for'} {fmtWhen(a.start, now)}</small>
+    </td>
+  )
+}
+
+/** The middle columns of each list: [heading, cell]. */
+const COLUMNS = {
+  new: [
+    ['Asked for', (a, now) => <Asked label="Asked for" a={a} now={now} />],
+    ['Reply by', (a, now) => <td data-l="Reply by"><Due at={a.replyBy} now={now} /></td>],
+  ],
+  move: [
+    [
+      'Reschedule',
+      (a, now) => (
+        <td data-l="Reschedule">
+          <small>From {fmtWhen(a.start, now)}</small>
+          <strong className="nw">To {fmtWhen(a.change.slots[0].start, now)}</strong>
+        </td>
+      ),
+    ],
+    ['Reply by', (a, now) => <td data-l="Reply by"><Due at={a.change.replyBy} now={now} /></td>],
+  ],
+  pay: [
+    ['Session', (a, now) => <Asked label="Session" a={a} now={now} />],
+    ['Pays by', (a, now) => <td data-l="Pays by"><Due at={a.payBy} now={now} /></td>],
+  ],
+  offers: [
+    ['For', (a, now) => <OfferedFor a={a} now={now} />],
+    [
+      'Times offered',
+      (a, now) => (
+        <td data-l="Times offered">
+          {openTimes(a.change || a.offer, now).map((x) => <div key={x.slotId} className="nw">{fmtWhenCap(x.start, now)}</div>)}
+        </td>
+      ),
+    ],
+  ],
+}
+
+function Requests({ list, lists, setList, rows, done, now, act, ask }) {
+  const items = lists[list]
+  const [[h1, c1], [h2, c2]] = COLUMNS[list]
   return (
     <>
-      <strong>{a.userDisplayName || 'Client'}</strong>
-      <small>{n === 0 ? 'New client' : `${n} session${n === 1 ? '' : 's'} with you`}</small>
+      <Tabs
+        value={list}
+        onChange={setList}
+        tabs={Object.entries(LISTS).map(([value, l]) => ({ value, label: l.label, count: lists[value].length || null }))}
+      />
+      <Panel>
+        <p className="wp">{items.length ? LISTS[list].hint : LISTS[list].empty}</p>
+        {items.length > 0 && (
+          <table className="tbl stack">
+            <thead>
+              <tr><th>Client</th><th>{h1}</th><th>{h2}</th><th /></tr>
+            </thead>
+            <tbody>
+              {items.map((a) => (
+                <tr key={a.id}>
+                  <ClientCell a={a} rows={rows} done={done} />
+                  {c1(a, now)}
+                  {c2(a, now)}
+                  <td className="r">
+                    {list === 'new' || list === 'move' ? (
+                      <Answer a={a} act={act} ask={ask} />
+                    ) : (
+                      <Button size="sm" variant="sec" onClick={() => ask(a, 'withdraw')}>Withdraw</Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Panel>
     </>
   )
 }
 
-function Requests({ rows, all, done, act, ask }) {
-  if (!rows.length)
-    return <p className="wp sm">No booking requests right now. New requests appear here as soon as a client books.</p>
+function UpcomingStatus({ a }) {
+  if (a.change?.state === 'asked') return <Chip tone="new">Client asked to reschedule</Chip>
+  if (a.change) return <Chip tone="wait">{a.change.by === 'therapist' ? 'You offered new times' : 'You suggested times'}</Chip>
+  if (a.status === S.CONFIRMED) return <Chip tone="ok">Booked · paid</Chip>
+  return <StatusChip status={a.status} />
+}
+
+function ChangeButtons({ a, ask }) {
   return (
-    <table className="tbl stack">
-      <thead>
-        <tr><th>Client</th><th>Requested time</th><th>Type</th><th>Note</th><th /></tr>
-      </thead>
-      <tbody>
-        {rows.map((a) => (
-          <tr key={a.id}>
-            <td data-l="Client"><ClientCell a={a} done={done} /></td>
-            <td data-l="Requested time">
-              <strong>{fmtSlot(a.start)}</strong>
-              <small>{MODE_LABEL[a.mode]}{a.rescheduledFrom ? ' · moved by the client' : ''}</small>
-            </td>
-            <td data-l="Type">{isFollowUp(a, all) ? 'Follow-up' : 'First session'}</td>
-            <td data-l="Note" className="note">{a.note ? `“${a.note}”` : <span className="mu">—</span>}</td>
-            <td className="r">
-              <div className="rowb end nowrap">
-                <Button size="sm" busy={act.isBusy(a, 'accept')} onClick={() => act.run(a, 'accept')}>Accept</Button>
-                <Button size="sm" variant="ghost" className="dang" onClick={() => ask(a, 'reject')}>Reject</Button>
-              </div>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      {a.change?.state === 'asked' ? (
+        <Link to="/appointments?tab=requests&list=move" className="btn sec sm">Answer</Link>
+      ) : a.change ? (
+        <Button size="sm" variant="sec" onClick={() => ask(a, 'withdraw')}>Withdraw</Button>
+      ) : (
+        <Button size="sm" variant="sec" onClick={() => ask(a, 'move')}>Reschedule</Button>
+      )}
+      <Button size="sm" variant="sec" className="dang" onClick={() => ask(a, 'cancel')}>Cancel</Button>
+    </>
   )
 }
 
-function Upcoming({ rows, now, act, ask }) {
+/** The booked sessions, under a heading for each day. */
+function Upcoming({ items, rows, done, now, ask }) {
   const navigate = useNavigate()
-  if (!rows.length) return <p className="wp sm">No upcoming sessions. Accepted requests show up here.</p>
-  return (
-    <table className="tbl stack">
-      <thead>
-        <tr><th>Time</th><th>Client</th><th>Session</th><th>Type</th><th>Status</th><th /></tr>
-      </thead>
-      <tbody>
-        {rows.map((a) => {
-          const closing = needsClosing(a, now)
-          return (
-            <tr key={a.id}>
-              <td data-l="Time"><strong>{fmtSlot(a.start)}</strong></td>
-              <td data-l="Client">{a.userDisplayName}</td>
-              <td data-l="Session">{a.sessionNumber ?? '—'}</td>
-              <td data-l="Type">{MODE_LABEL[a.mode]}</td>
-              <td data-l="Status">
-                {closing ? <Chip tone="wait">Needs marking</Chip> : <StatusChip status={a.status} />}
-              </td>
-              <td className="r">
-                <div className="rowb end nowrap">
-                  {(a.status === S.READY || a.status === S.IN_PROGRESS) && a.mode === 'online' ? (
-                    <Button size="sm" icon="cam" onClick={() => navigate(`/session/${a.id}`)}>Join</Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon="book"
-                      title={a.mode === 'online' ? 'Check your camera and read your notes' : 'Notes for this session'}
-                      onClick={() => navigate(`/session/${a.id}`)}
-                    >
-                      Open
-                    </Button>
-                  )}
-                  {closing && (
-                    <>
-                      <Button size="sm" busy={act.isBusy(a, 'complete')} onClick={() => act.run(a, 'complete')}>
-                        Mark completed
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="sec"
-                        busy={act.isBusy(a, 'no-show')}
-                        disabled={!canNoShow(a, now)}
-                        title={canNoShow(a, now) ? undefined : 'Available 15 minutes after the start time'}
-                        onClick={() => act.run(a, 'no-show')}
-                      >
-                        No-show
-                      </Button>
-                    </>
-                  )}
-                  {a.start > now && a.status !== S.IN_PROGRESS && (
-                    <Button size="sm" variant="ghost" className="dang" onClick={() => ask(a, 'cancel')}>Cancel</Button>
-                  )}
-                </div>
-              </td>
-            </tr>
-          )
-        })}
-      </tbody>
-    </table>
-  )
-}
-
-function pastNote(a) {
-  if (a.status === S.CANCELLED)
-    return a.cancelledBy === 'system'
-      ? 'Request expired'
-      : `Cancelled by ${a.cancelledBy === 'therapist' ? 'you' : 'the client'}${a.cancelReason ? `: ${a.cancelReason}` : ''}`
-  if (a.status === S.REJECTED) return a.rejectMessage ? `You replied: ${a.rejectMessage}` : 'Request rejected'
-  if (a.status === S.NO_SHOW) return 'The client did not attend'
-  return a.sessionNumber ? `Session ${a.sessionNumber}` : ''
+  if (!items.length) return <p className="wp">No booked sessions. A session shows here once you've accepted it and the client has paid.</p>
+  const days = [...new Set(items.map((a) => dayKey(a.start)))]
+  return days.map((k) => {
+    const list = items.filter((a) => dayKey(a.start) === k)
+    return (
+      <section key={k} className="day">
+        <h4>{fmtDayHeading(list[0].start, now)}</h4>
+        {list.map((a) => (
+          <div key={a.id} className="srow">
+            <time dateTime={a.start.toISOString()}>{fmtTime(a.start)}</time>
+            <div className="f1">
+              <strong>{a.userDisplayName || 'Client'}</strong>
+              <small>{clientTag(a, rows, done)} · Video</small>
+              {a.previousStart && <small>Moved from {fmtWhen(a.previousStart, now)}</small>}
+            </div>
+            <UpcomingStatus a={a} />
+            <div className="rowb">
+              {a.status === S.READY || a.status === S.IN_PROGRESS ? (
+                <Button size="sm" icon="cam" onClick={() => navigate(`/session/${a.id}`)}>Join</Button>
+              ) : (
+                <Button size="sm" variant="ghost" title="Check your camera and read your notes" onClick={() => navigate(`/session/${a.id}`)}>
+                  Open
+                </Button>
+              )}
+              {a.start > now && a.status !== S.IN_PROGRESS && <ChangeButtons a={a} ask={ask} />}
+            </div>
+          </div>
+        ))}
+      </section>
+    )
+  })
 }
 
 function Past({ rows }) {
@@ -177,16 +249,15 @@ function Past({ rows }) {
     <>
       <table className="tbl stack">
         <thead>
-          <tr><th>Time</th><th>Client</th><th>Type</th><th>Status</th><th>Details</th><th /></tr>
+          <tr><th>Time</th><th>Client</th><th>Status</th><th>What happened</th><th /></tr>
         </thead>
         <tbody>
           {rows.slice(0, limit).map((a) => (
             <tr key={a.id}>
-              <td data-l="Time">{fmtSlot(a.start)}</td>
+              <td data-l="Time" className="nw">{fmtSlot(a.start)}</td>
               <td data-l="Client">{a.userDisplayName}</td>
-              <td data-l="Type">{MODE_LABEL[a.mode]}</td>
               <td data-l="Status"><StatusChip status={a.status} /></td>
-              <td data-l="Details" className="note">{pastNote(a)}</td>
+              <td data-l="What happened" className="note out">{outcome(a)}</td>
               <td className="r">
                 {(a.status === S.COMPLETED || a.status === S.NO_SHOW) && (
                   <Link to={`/notebooks/${a.therapistId}_${a.userId}?page=${a.id}`} className="sm">Notes</Link>
@@ -215,17 +286,21 @@ export default function Appointments() {
 
   if (!rows) return <Loading label="Loading appointments…" />
 
-  const requests = rows.filter((a) => a.status === S.PENDING && a.start > now)
-  const upcoming = rows.filter((a) => UPCOMING.includes(a.status) && (a.end > now || needsClosing(a, now)))
-  const upcomingIds = new Set(upcoming.map((a) => a.id))
-  const past = rows
-    .filter((a) => !upcomingIds.has(a.id) && a.status !== S.PENDING)
-    .concat(rows.filter((a) => a.status === S.PENDING && a.start <= now)) // about to be expired by the server
-    .sort((x, y) => y.start - x.start)
+  const lists = requestLists(rows, now)
+  const waiting = lists.new.length + lists.move.length
+  // A running session stays here past its planned end, until it's ended.
+  const upcoming = rows.filter((a) => UPCOMING.includes(a.status) && (a.end > now || a.status === S.IN_PROGRESS))
+  const past = rows.filter((a) => ENDED.includes(a.status)).sort((x, y) => y.start - x.start)
   const done = sessionsByClient(rows)
 
-  const tab = params.get('tab') || (requests.length ? 'requests' : 'upcoming')
-  const setTab = (t) => setParams({ tab: t }, { replace: true })
+  const tab = params.get('tab') || (waiting ? 'requests' : 'upcoming')
+  const list = LISTS[params.get('list')] ? params.get('list') : Object.keys(LISTS).find((k) => lists[k].length) || 'new'
+  const ask = (a, kind) => {
+    act.setError('')
+    setModal({ id: a.id, kind })
+  }
+  const close = () => setModal(null)
+  const target = modal && rows.find((a) => a.id === modal.id)
 
   return (
     <>
@@ -235,9 +310,9 @@ export default function Appointments() {
           <Tabs
             inline
             value={tab}
-            onChange={setTab}
+            onChange={(t) => setParams({ tab: t }, { replace: true })}
             tabs={[
-              { value: 'requests', label: 'Requests', count: requests.length || null },
+              { value: 'requests', label: 'Requests', count: waiting || null },
               { value: 'upcoming', label: 'Upcoming' },
               { value: 'past', label: 'Past' },
             ]}
@@ -246,23 +321,35 @@ export default function Appointments() {
       />
       <div className="wc">
         {appts.error && <Alert tone="error">Couldn't load appointments: {appts.error}</Alert>}
-        {act.error && !modal && <Alert tone="error">{act.error}</Alert>}
+        {act.error && <Alert tone="error">{act.error}</Alert>}
         {tab === 'requests' && (
-          <Panel title="Booking requests">
-            <Requests rows={requests} all={rows} done={done} act={act} ask={(a, kind) => setModal({ a, kind })} />
-            {requests.length > 0 && (
-              <p className="wp sm">Requests you don't answer before their start time are cancelled automatically.</p>
-            )}
-          </Panel>
+          <Requests
+            list={list}
+            lists={lists}
+            setList={(l) => setParams({ tab: 'requests', list: l }, { replace: true })}
+            rows={rows}
+            done={done}
+            now={now}
+            act={act}
+            ask={ask}
+          />
         )}
         {tab === 'upcoming' && (
-          <Panel title="Upcoming sessions">
-            <Upcoming rows={upcoming} now={now} act={act} ask={(a, kind) => setModal({ a, kind })} />
-            <p className="wp sm">
-              Video sessions open 10 minutes before the start time. Mark in-person sessions completed, or as a no-show,
-              once they have started.
-            </p>
-          </Panel>
+          <>
+            <div className="tiles">
+              <Tile n={upcoming.filter((a) => dayKey(a.start) === dayKey(now)).length} label="Sessions today" />
+              <Tile n={upcoming.filter((a) => a.start - now < 7 * 864e5).length} label="Next 7 days" />
+              <Tile n={rupees(heldFor(rows))} label="Payments held" sub="Released after each session" />
+              <Tile n={waiting} label="Open requests" />
+            </div>
+            <Panel
+              title="Upcoming sessions"
+              right={<small className="mu">You can reschedule each booking once. Changes affect your reliability score.</small>}
+            >
+              <Upcoming items={upcoming} rows={rows} done={done} now={now} ask={ask} />
+              {upcoming.length > 0 && <p className="wp sm">The room opens 10 minutes before the start time.</p>}
+            </Panel>
+          </>
         )}
         {tab === 'past' && (
           <Panel title="Past appointments">
@@ -270,19 +357,11 @@ export default function Appointments() {
           </Panel>
         )}
       </div>
-      {modal && (
-        <MessageModal
-          a={modal.a}
-          kind={modal.kind}
-          error={act.error}
-          onClose={() => {
-            setModal(null)
-            act.setError('')
-          }}
-          onSubmit={(text) =>
-            act.run(modal.a, modal.kind, modal.kind === 'reject' ? { message: text } : { reason: text })
-          }
-        />
+      {target && modal.kind === 'offer' && <OfferModal a={target} onClose={close} />}
+      {target && modal.kind === 'decline' && <DeclineModal a={target} onClose={close} onOffer={() => ask(target, 'offer')} />}
+      {target && modal.kind === 'withdraw' && <WithdrawModal a={target} onClose={close} />}
+      {target && (modal.kind === 'cancel' || modal.kind === 'move') && (
+        <ChangeModal key={modal.kind} a={target} kind={modal.kind} onClose={close} onKind={(k) => ask(target, k)} />
       )}
     </>
   )

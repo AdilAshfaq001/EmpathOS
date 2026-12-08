@@ -12,15 +12,13 @@ import {
 import { useSession } from '../../auth/session'
 import { PageHeader } from '../../components/AppShell'
 import Icon from '../../components/Icon'
-import StatusChip from '../../components/StatusChip'
 import { Alert, Button, Loading, Modal, Tabs } from '../../components/ui'
 import PageEditor from '../../components/notebook/PageEditor'
 import { FollowUps, PinnedSummary } from '../../components/notebook/parts'
 import { api } from '../../lib/api'
-import { S, canNoShow, fmtSlot, fmtTime, useNow } from '../../lib/appointments'
+import { S, brokenText, fmtSlot, fmtSpan, fmtTime, useNow } from '../../lib/appointments'
 import { toDate } from '../../lib/format'
 import { notebookId, pageLabel, pastSessionPages, useNotebook, useTemplates } from '../../lib/notebooks'
-import { useAppointmentAction } from '../../lib/useAppointmentAction'
 import {
   closedMessage,
   deviceError,
@@ -34,7 +32,7 @@ import {
 } from '../../lib/video'
 
 // ----------------------------------------------------------------------------- media elements
-function TrackView({ track, mirror, label }) {
+function TrackView({ track, mirror, whole, label }) {
   const ref = useRef(null)
   useEffect(() => {
     const el = ref.current
@@ -44,7 +42,7 @@ function TrackView({ track, mirror, label }) {
       track.detach(el)
     }
   }, [track])
-  return <video ref={ref} className={`tv${mirror ? ' mir' : ''}`} autoPlay playsInline muted aria-label={label} />
+  return <video ref={ref} className={`tv${mirror ? ' mir' : ''}${whole ? ' whole' : ''}`} autoPlay playsInline muted aria-label={label} />
 }
 
 function AudioView({ track }) {
@@ -326,7 +324,11 @@ function useCall(aid) {
   return { ...st, join, toggle, leave, reset, startAudio, markEnding }
 }
 
-function EndModal({ aid, name, present, onEnded, onClose }) {
+const EARLY_END = 5 * 60e3 // api/app/booking_rules.py
+
+function EndModal({ aid, name, present, startMs, endMs, onEnded, onClose }) {
+  const now = useNow(5000).getTime()
+  const left = Math.min(endMs - now, endMs - startMs)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function end() {
@@ -346,6 +348,12 @@ function EndModal({ aid, name, present, onEnded, onClose }) {
         open so you can finish your notes.
       </p>
       {!present && <p className="wp sm">{name} isn't in the call right now.</p>}
+      {left > EARLY_END && (
+        <Alert tone="warn" icon="clock">
+          There are still <b>{fmtSpan(left)}</b> left. {name} will be asked if they agreed to end early. If they say no, they get
+          the missed time refunded and it counts as {brokenText(left * 2 > endMs - startMs ? 1 : 0.5)} on your score.
+        </Alert>
+      )}
       {error && <Alert tone="error">{error}</Alert>}
       <div className="rowb end">
         <Button variant="ghost" onClick={onClose}>Back</Button>
@@ -366,11 +374,12 @@ const LEFT_TEXT = {
  * Video side of the room. Gets only plain values so typing in the notebook,
  * or unrelated appointment updates, never redraw the video.
  */
-const VideoStage = memo(function VideoStage({ aid, status, mode, startMs, endMs, startedAtMs, name, noShowBy }) {
+const VideoStage = memo(function VideoStage({ aid, status, startMs, endMs, startedAtMs, name, noShowBy }) {
   const now = useNow(15000)
   const call = useCall(aid)
   const [ending, setEnding] = useState(false)
-  const a = { id: aid, status, mode, start: new Date(startMs), end: new Date(endMs), noShowBy }
+  const [early, setEarly] = useState(0)
+  const a = { id: aid, status, start: new Date(startMs), end: new Date(endMs), noShowBy }
   const phase = joinPhase(a, now)
   const inCall = call.phase === 'call'
 
@@ -390,7 +399,8 @@ const VideoStage = memo(function VideoStage({ aid, status, mode, startMs, endMs,
   async function endSession() {
     call.markEnding(true)
     try {
-      await api(`/appointments/${aid}/end`, { method: 'POST' })
+      const r = await api(`/appointments/${aid}/end`, { method: 'POST' })
+      setEarly(r.early || 0)
     } catch (e) {
       call.markEnding(false)
       throw e
@@ -409,6 +419,12 @@ const VideoStage = memo(function VideoStage({ aid, status, mode, startMs, endMs,
             The call is closed and the session is marked completed. Your notes stay open on the right: finalize this
             session's page once they're complete.
           </p>
+          {early > 0 && (
+            <p className="wp sm">
+              It ended {early} min early, so {name} is asked if they agreed. Your payment is released when they say yes, or after
+              24 hrs without an answer.
+            </p>
+          )}
           <Link to="/appointments?tab=upcoming" className="btn sec">Back to appointments</Link>
         </div>
       </div>
@@ -455,7 +471,7 @@ const VideoStage = memo(function VideoStage({ aid, status, mode, startMs, endMs,
           onJoin={call.join}
         />
         {ending && (
-          <EndModal aid={aid} name={name} present={false} onEnded={endSession} onClose={() => setEnding(false)} />
+          <EndModal aid={aid} name={name} startMs={startMs} endMs={endMs} present={false} onEnded={endSession} onClose={() => setEnding(false)} />
         )}
       </div>
     )
@@ -468,7 +484,7 @@ const VideoStage = memo(function VideoStage({ aid, status, mode, startMs, endMs,
     <div className="rv">
       <div className="rvb">
         {r.video ? (
-          <TrackView track={r.video} label={`${name}'s video`} />
+          <TrackView track={r.video} whole label={`${name}'s video`} />
         ) : (
           <div className="rvph">
             <Icon name={r.present ? 'camoff' : 'user'} size={40} />
@@ -574,46 +590,11 @@ const VideoStage = memo(function VideoStage({ aid, status, mode, startMs, endMs,
         </Alert>
       )}
       {ending && (
-        <EndModal aid={aid} name={name} present={r.present} onEnded={endSession} onClose={() => setEnding(false)} />
+        <EndModal aid={aid} name={name} startMs={startMs} endMs={endMs} present={r.present} onEnded={endSession} onClose={() => setEnding(false)} />
       )}
     </div>
   )
 })
-
-// ----------------------------------------------------------------------------- in person
-function InPersonPanel({ a }) {
-  const now = useNow(30000)
-  const act = useAppointmentAction()
-  const due = a.status === S.CONFIRMED && a.start <= now
-  return (
-    <div className="rv">
-      <div className="rdone">
-        <Icon name="users" size={36} />
-        <h3>In-person session</h3>
-        <p className="wp">
-          {fmtSlot(a.start)} to {fmtTime(a.end)}. There's no video for in-person sessions; keep your notes on the right.
-        </p>
-        {act.error && <Alert tone="error">{act.error}</Alert>}
-        {due ? (
-          <div className="rowb">
-            <Button busy={act.isBusy(a, 'complete')} onClick={() => act.run(a, 'complete')}>Mark completed</Button>
-            <Button
-              variant="sec"
-              busy={act.isBusy(a, 'no-show')}
-              disabled={!canNoShow(a, now)}
-              title={canNoShow(a, now) ? undefined : 'Available 15 minutes after the start time'}
-              onClick={() => act.run(a, 'no-show')}
-            >
-              No-show
-            </Button>
-          </div>
-        ) : (
-          <StatusChip status={a.status} />
-        )}
-      </div>
-    </div>
-  )
-}
 
 // ----------------------------------------------------------------------------- notebook side
 function PastSessions({ nid, pages }) {
@@ -720,30 +701,23 @@ export default function SessionRoom() {
         title={`Session with ${a.userDisplayName}`}
         crumb={crumb}
         right={
-          a.mode === 'online' && (
-            <span className="nrw">
-              <Icon name="lock" size={14} />
-              Not recorded
-            </span>
-          )
+          <span className="nrw">
+            <Icon name="lock" size={14} />
+            Not recorded
+          </span>
         }
       />
       <div className="wc roomw">
         <div className="room">
-          {a.mode === 'online' ? (
-            <VideoStage
-              aid={a.id}
-              status={a.status}
-              mode={a.mode}
-              startMs={a.start.getTime()}
-              endMs={a.end.getTime()}
-              startedAtMs={started ? started.getTime() : null}
-              name={a.userDisplayName || 'Your client'}
-              noShowBy={a.noShowBy}
-            />
-          ) : (
-            <InPersonPanel a={a} />
-          )}
+          <VideoStage
+            aid={a.id}
+            status={a.status}
+            startMs={a.start.getTime()}
+            endMs={a.end.getTime()}
+            startedAtMs={started ? started.getTime() : null}
+            name={a.userDisplayName || 'Your client'}
+            noShowBy={a.noShowBy}
+          />
           <RoomNotebook nid={notebookId(a.therapistId, a.userId)} aid={a.id} />
         </div>
       </div>

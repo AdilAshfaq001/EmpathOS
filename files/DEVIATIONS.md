@@ -8,15 +8,15 @@ What we built differently from `files/EmpathOS Product & Technical Design Docume
   - Why: the spec came later and replaces them: photos, formatting, bookmarks, Generate prompt, Insights tiles, a PIN
     lock, PDF export and Select mode.
 - **Inside the journal, the look is the mockups' (paper background, Nunito, steel blue), not the app's theme.**
-  - Why: the spec and mockups define it; the rest of the app keeps its own theme and has no bottom navigation bar.
+  - Why: the spec and mockups define it; the rest of the app keeps its own theme.
 - **Photos are stored in Firestore, compressed on the phone (one document per photo, up to about 850 KB), not in
   Cloud Storage.**
   - Why: Cloud Storage needs a paid plan, and Firestore keeps photos working offline with their entry.
 - **Forgot PIN uses a Firebase email sign-in link and a small page of its own (`empathos-pin-reset.web.app`).**
   - Why: the spec asks for an email reset; this needs no mail server, and the page is kept apart from the portal.
 - **Voice is a panel inside the editor, with no separate Speak screen or voice notice.**
-  - Why: the spec puts voice in the editor's toolbar. The journal privacy notice already says that audio never leaves
-    the phone.
+  - Why: the spec puts voice in the editor's toolbar. The journal privacy notice already says that
+    speech is sent to Deepgram and the recording isn't kept.
 - **Topics are not shown on each entry any more, only in Insights and to the therapist.**
   - Why: the spec's entry screens have no topic chips; Insights shows "Things you wrote about".
 
@@ -33,6 +33,55 @@ What we built differently from `files/EmpathOS Product & Technical Design Docume
   - Why: the project has to cost nothing. On the free tier Google may use the text sent to it, so the privacy notice says this, and only demo entries should be used.
 
 ## Booking (section 3.12)
+
+Booking, cancelling and rescheduling follow the **booking policy, Version 2** (`files/booking/`), which came later and
+replaces section 3.12. The prototype in the same folder guides the screens. Where they differ, the policy wins.
+
+**Changed from the design document**
+- **A session is booked only when the client has paid.** The steps are request, accept, pay. The fee is required and the
+  client pays all of it.
+  - Payment is a **demo**: "Pay with Easypaisa" moves no real money. The records are real (advance, refund, payout).
+- **No in-person sessions.** Each therapist sets one session length and one fee.
+- **Cancelling has a cost, and a client's reschedule is a request.** Both were free and instant until the start.
+- **Ratings are public reviews** (stars and optional text, without the client's name). They were private.
+- **The CNIC also has a keyed fingerprint,** so a suspension follows the person to a new account. The number itself stays
+  encrypted.
+
+**Where the prototype breaks the policy**
+- It sometimes drops the 2-hour locked refund after a rejected reschedule. The app always gives it.
+- It lets an offer on a client's reschedule outlive the original session. Here the offer ends when that session starts.
+- It marks a session done after 50 minutes. Here LiveKit attendance and the therapist's End button decide.
+
+**Left out of, or changed from, the prototype**
+- The app's pages follow the prototype's design: type (Nunito), colours, icons, cards, sheets and spacing. The journal
+  keeps the look from its own mockups.
+- The portal's booking pages follow the prototype's layouts, in the portal's own theme, fonts and sizes. It keeps all its
+  tabs: the prototype's Requests and Schedule are both under Appointments, and Booking rules is under Reliability.
+- When offering times, the portal shows 6 days at a time, with arrows for later days. The prototype only has 6 days.
+- The bottom bar has no Talk tab, because the companion isn't built.
+- No "Best match" sorting. There is also a filter by concern.
+- The app never says EmpathOS verified a therapist. It says what was checked: the PMDC licence or the degree with HEC.
+- No payment method setting and no Easypaisa number, because the payment is a demo. The public profile has no degree
+  field, so it shows the profession.
+- The calendar shows 28 days, not 42. Session length is the therapist's own, not always 50 minutes.
+- After a therapist cancels, the app links to the Safety Hub numbers, not to the companion.
+
+**What the policy doesn't say, and what we chose**
+- The locked refund rate also holds while the therapist's counter-offer is open, and for 2 hours after it is withdrawn or
+  its times run out.
+- If nobody joins, or our own server was down, the client gets a full refund and the score isn't affected.
+- If the therapist never presses End, the money is released 24 hours after the scheduled end, if both joined.
+- If the therapist ends a session, or leaves for good, more than 5 minutes early, the client is asked if they agreed. The
+  payment is held until they answer, for 24 hours at most.
+  - Yes or no answer: the therapist is paid in full.
+  - No: the client gets back the share of the fee for the missed time. It counts as half a broken session, or a whole one if
+    more than half was missed. There is no dispute step: the client's answer is final.
+- Either side can back out of an accepted, unpaid booking at no cost.
+- Score bands come from the prototype, because the policy's graphic is missing: green from 98, orange from 95, red under
+  95, and suspension under 90 with at least 3 broken sessions.
+- A reliability suspension only stops new bookings. An admin suspension locks the account and refunds paid sessions.
+- After a client's reschedule is accepted, their refund can't be higher than it was when they asked. Without this, a
+  client could reschedule 3 hours before and then cancel for a full refund. The rule was added to section 5 of the policy.
 
 - **A booked slot stores `booked: true` and the appointment id, not `bookedBy` (the client's id)** (section 6).
   - Why: availability is publicly readable, so `bookedBy` would show anyone which client booked which therapist.

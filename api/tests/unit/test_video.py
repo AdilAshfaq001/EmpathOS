@@ -14,10 +14,10 @@ from app import video
 from app.config import get_settings
 
 
-def _setup(w, minutes_from_now=5, mode="online", status="Confirmed"):
+def _setup(w, minutes_from_now=5, status="Confirmed"):
     tid, ttok = w.therapist()
     uid, utok = w.client()
-    aid = w.appointment(tid, uid, w.now() + timedelta(minutes=minutes_from_now), status=status, mode=mode)
+    aid = w.appointment(tid, uid, w.now() + timedelta(minutes=minutes_from_now), status=status)
     return tid, ttok, uid, utok, aid
 
 
@@ -65,11 +65,10 @@ def test_too_early_is_refused(world):
     assert not world.lk.rooms
 
 
-def test_in_person_and_unconfirmed_are_refused(world):
-    tid, ttok, uid, utok, aid = _setup(world, mode="in_person")
-    assert _join(world, ttok, aid).status_code == 400
-    aid2 = world.appointment(tid, uid, world.now() + timedelta(minutes=5), status="Pending")
-    assert _join(world, utok, aid2).status_code == 409
+@pytest.mark.parametrize("status", ["Pending", "Offered", "Accepted"])
+def test_not_booked_yet_is_refused(world, status):
+    tid, ttok, uid, utok, aid = _setup(world, status=status)
+    assert _join(world, utok, aid).status_code == 409 and _join(world, ttok, aid).status_code == 409
 
 
 def test_join_refused_when_therapist_no_longer_verified(world):
@@ -152,7 +151,7 @@ def test_only_therapist_ends_and_room_closes(world):
     world.lk.connect(aid, f"user-{uid}")
     assert world.api.post(f"/appointments/{aid}/end", headers=world.h(utok)).status_code == 403
     r = world.api.post(f"/appointments/{aid}/end", headers=world.h(ttok))
-    assert r.status_code == 200 and r.json() == {"status": "Completed", "roomClosed": True}
+    assert r.status_code == 200 and (r.json()["status"], r.json()["roomClosed"]) == ("Completed", True)
     a = world.appt(aid)
     assert a["status"] == "Completed" and a["endedBy"] == "therapist" and a["endedAt"]
     assert f"appt-{aid}" not in world.lk.rooms
@@ -169,11 +168,6 @@ def test_end_refused_before_client_joined(world):
     world.lk.connect(aid, f"therapist-{tid}")
     r = world.api.post(f"/appointments/{aid}/end", headers=world.h(ttok))
     assert r.status_code == 409 and "hasn't joined" in r.json()["detail"]
-
-
-def test_end_in_person_is_400(world):
-    tid, ttok, uid, utok, aid = _setup(world, mode="in_person")
-    assert world.api.post(f"/appointments/{aid}/end", headers=world.h(ttok)).status_code == 400
 
 
 def test_rating_once_after_completion(world):

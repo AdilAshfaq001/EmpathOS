@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EmpathOS booking prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE   calm, warm, exact: a care product where money and time are never a surprise
+   IDEA    a working demo bench: the client's phone and the therapist's dashboard side by side, sharing one clock
+   PICTURE the two live screens themselves, reacting to each other
+   COLOUR  EmpathOS blue #3b6e8f, apricot #f2a65a for "needs you", warm paper; green/amber/red only for refund and score tiers, always with words
+   TYPE    Nunito for the app and titles, Inter for the dashboard
+   LAYOUT  demo strip, then phone left and dashboard right, activity log below; one pane at a time under 1180px */
+:root{color-scheme:light dark;--bg:light-dark(#ece7df,#12171b);--ink:light-dark(#1f2a33,#e6ebef);--mu:light-dark(#5a6771,#a3b0ba);--line:light-dark(#d8d0c4,#2c343a);--card:light-dark(#fff,#1b2126);--soft:light-dark(#f6f2ec,#171d21)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #f2a65a;outline-offset:2px}
+.ic{flex:none}
+.wrap{max-width:1500px;margin:auto;padding:0 max(3.5vw,14px)}
+.top{padding-top:28px}
+.top h1{font:900 clamp(28px,3.4vw,42px)/1.05 Nunito,sans-serif;margin:0;letter-spacing:-.015em;text-wrap:balance}
+.top p{margin:10px 0 0;color:var(--mu);max-width:80ch}
+/* demo strip */
+.demo{margin-top:16px}
+.dbar{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;border:1.5px dashed var(--line);border-radius:18px;padding:12px 16px;background:var(--soft)}
+.dlbl{font-size:13px;font-weight:800;color:var(--mu);display:block;margin-bottom:2px}
+.clock strong{font:900 22px/1.1 Nunito,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dg{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.dbtn{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-weight:800;font-size:14.5px;white-space:nowrap}
+.dbtn:hover{border-color:#3b6e8f}
+.dbtn.alt{background:#3b6e8f;color:#fff;border-color:#3b6e8f}
+.dsel{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px;font:700 14.5px Nunito,sans-serif;max-width:100%}
+.dnote{font-size:13px;color:var(--mu);flex-basis:100%;margin:0}
+/* stage */
+.stage{margin-top:18px;display:grid;grid-template-columns:400px minmax(0,1fr);gap:28px;align-items:start}
+.cap{text-align:center;color:var(--mu);font-size:14px;font-weight:800;margin:10px 0 0}
+.ptabs{display:none;gap:6px;margin-top:16px;background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:4px}
+.ptabs button{flex:1;min-height:44px;border:0;border-radius:10px;background:transparent;font-weight:800;color:var(--mu);position:relative}
+.ptabs .on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.ptabs i{position:absolute;top:9px;margin-left:6px;width:9px;height:9px;border-radius:50%;background:#f2a65a}
+@media(max-width:1179px){.stage{grid-template-columns:minmax(0,1fr)}.ptabs{display:flex}.stage[data-pane=client] .pt,.stage[data-pane=ther] .pc{display:none}}
+.pt{overflow-x:auto}
+/* ---------- phone ---------- */
+.phone{width:392px;max-width:100%;margin:auto;background:#1c2329;border-radius:50px;padding:10px;box-shadow:0 34px 60px -24px rgba(20,30,40,.5)}
+.scr{height:800px;border-radius:40px;overflow:hidden;position:relative;background:#f7f4ef;color:#1f2a33;display:flex;flex-direction:column;color-scheme:light;font-family:Nunito,sans-serif}
+@media(max-width:430px){.phone{padding:6px;border-radius:36px}.scr{border-radius:30px;height:760px}}
+.sb{height:34px;display:flex;justify-content:space-between;align-items:center;padding:0 26px;font:700 14px Inter,sans-serif;flex:none}
+.sbi{display:flex;gap:3px;align-items:flex-end}.sbi i{width:4px;background:currentColor;border-radius:1px}.sbi i:nth-child(1){height:6px}.sbi i:nth-child(2){height:9px}.sbi i:nth-child(3){height:12px}.sbi b{width:22px;height:11px;border:2px solid currentColor;border-radius:3px;margin-left:5px;background:linear-gradient(90deg,currentColor 70%,transparent 70%);background-clip:content-box;padding:1px}
+.ab{height:56px;display:flex;align-items:center;gap:6px;padding:0 12px;flex:none}
+.abt{flex:1;font-weight:800;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.abs{width:8px}
+.ib{width:44px;height:44px;border-radius:50%;border:0;background:transparent;display:grid;place-items:center;padding:0}
+.sos{width:44px;height:44px;border-radius:50%;border:0;background:#fbe4e7;color:#c8475d;display:grid;place-items:center;padding:0}
+.ct>*{flex-shrink:0}
+.ct{flex:1;overflow-y:auto;padding:4px 18px 22px;display:flex;flex-direction:column;gap:14px;scrollbar-width:thin}
+.ft{flex:none;padding:12px 18px 16px;background:#f7f4ef;border-top:1px solid #ebe5dc;display:flex;flex-direction:column;gap:8px}
+.bn{height:70px;display:flex;justify-content:space-around;align-items:center;background:#fff;border-top:1px solid #ebe6de;flex:none;padding-bottom:6px}
+.bn button{display:flex;flex-direction:column;align-items:center;gap:2px;color:#6d7a84;width:66px;border:0;background:none;padding:4px 0;min-height:52px}
+.bn em{font-style:normal;font-size:12px;font-weight:800}
+.bn .on{color:#2c5873}.bn .on .ic{background:#e2edf3;border-radius:14px;padding:3px 14px;width:52px;box-sizing:content-box}
+.h1{font-size:25px;line-height:1.15;font-weight:900;margin:0;letter-spacing:-.01em}
+.h2{font-size:18px;font-weight:800;margin:0}
+.p{font-size:15.5px;color:#56636d;margin:0;line-height:1.5}
+.sm{font-size:14px}
+.c{text-align:center}
+.mlbl{font-size:13.5px;font-weight:800;color:#5e6b75;margin:2px 0 -6px}
+.btn{min-height:52px;border-radius:16px;border:0;font:800 16px Nunito,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:0 16px;text-align:center}
+.btn.pri{background:#3b6e8f;color:#fff}
+.btn.pri:hover{background:#335f7c}
+.btn.sec{background:#fff;color:#2c5873;border:1.5px solid #cfdde6}
+.btn.gh{background:transparent;color:#2c5873;min-height:44px}
+.btn.dng{color:#a8394c}
+.btn.sec.dng{border-color:#efcdd3}
+.btn:disabled{background:#cad4db;color:#fff;border-color:transparent;cursor:not-allowed}
+.btn.gh:disabled{background:transparent;color:#9aa6ae}
+.lnk{color:#2c5873;font-weight:800;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#a9c4d4;display:inline-flex;align-items:center;gap:5px;border:0;background:none;padding:6px 0;font-size:14.5px;min-height:32px}
+.card{background:#fff;border-radius:18px;padding:14px 16px;border:1px solid #ece6dd}
+.rowh{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.f1{flex:1;display:flex;flex-direction:column;gap:1px}
+.f1 small,.mu{color:#5e6b75;font-size:13.5px}
+.av{border-radius:50%;display:grid;place-items:center;font-weight:900;color:#2c4a5e;flex:none}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:800;padding:5px 11px;border-radius:99px;background:#eef1f3;color:#3c4a55;white-space:nowrap;flex:none}
+.chip.ok{background:#e1f0e6;color:#2b6745}.chip.act{background:#fde6cc;color:#8a4a0c}.chip.new{background:#e2edf3;color:#2c5873}.chip.mut{background:#eef0f2;color:#5e6b75}.chip.dg{background:#fbe4e7;color:#9e3044}
+.chips{display:flex;gap:8px;overflow:hidden;flex-wrap:nowrap}
+.segs{display:flex;background:#ebe6de;border-radius:14px;padding:4px;gap:4px;flex:none}
+.segs button{flex:1;border:0;background:none;border-radius:11px;min-height:40px;font-weight:800;color:#5e6b75;font-size:15px}
+.segs .on{background:#fff;color:#1f2a33;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.segs b{background:#f2a65a;color:#3a2405;border-radius:99px;padding:0 7px;font-size:12.5px;margin-left:4px}
+.srch{display:flex;gap:10px;align-items:center;background:#fff;border:1.5px solid #e2ddd5;border-radius:14px;min-height:48px;padding:0 14px;color:#7a8791;flex:none}
+.tc{display:flex;gap:12px;align-items:flex-start;text-align:left;background:#fff;border:1px solid #ece6dd;border-radius:18px;padding:14px;width:100%}
+.tc:hover,.bk:hover,.lrow:not(:disabled):hover{border-color:#b9cfdc}
+.tcb{display:flex;flex-direction:column;gap:3px;flex:1}
+.tcb strong{font-size:16.5px}.tcb small{color:#5e6b75;font-size:13.5px}
+.tcr{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px}
+.fee{font-weight:900;font-size:15px;white-space:nowrap}
+.nx{color:#2c5873!important;font-weight:700}
+.rel{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800;padding:4px 10px;border-radius:99px;white-space:nowrap}
+.f1 .rel{align-self:flex-start;margin-top:3px}
+.rel i{width:9px;height:9px;border-radius:50%;flex:none}
+.rel.g{background:#e1f0e6;color:#2b6745}.rel.g i{background:#3f8a62}
+.rel.a{background:#fbefdc;color:#7f5212}.rel.a i{background:#e2a25f}
+.rel.r{background:#f6e1df;color:#93352a}.rel.r i{background:#c0584a}
+.rel.n{background:#eef0f2;color:#5e6b75}
+.bk{display:flex;gap:12px;align-items:center;text-align:left;background:#fff;border:1px solid #ece6dd;border-radius:18px;padding:12px 14px;width:100%}
+.bk.act{border-color:#f2c48f;box-shadow:0 0 0 2px #fbe5c6}
+.bk strong{font-size:15.5px}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:40px 20px;color:#5e6b75}
+.empty .ic{color:#9fb6c5}
+/* profile & pickers */
+.prf{display:flex;gap:14px;align-items:center}
+.prf .h1{font-size:22px}
+.relc{display:flex;flex-direction:column;gap:8px;align-items:flex-start}.relc p{margin:0;font-size:14.5px;color:#4a5761;line-height:1.45}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.facts div{background:#fff;border:1px solid #ece6dd;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column}
+.facts small{color:#5e6b75;font-size:12.5px;font-weight:700}.facts strong{font-size:15px}
+.wk{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;flex:none}
+.wk button{border:1.5px solid #e2ddd5;background:#fff;border-radius:14px;padding:7px 0;display:flex;flex-direction:column;align-items:center;min-height:56px}
+.wk small{font-size:11.5px;color:#6d7a84;font-weight:800}.wk strong{font-size:17px}
+.wk .on{background:#3b6e8f;border-color:#3b6e8f;color:#fff}.wk .on small{color:#d4e4ee}
+.wk .none{opacity:.45}
+.slots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.slots button{min-height:46px;border-radius:13px;border:1.5px solid #e2ddd5;background:#fff;font-weight:800;font-size:14.5px}
+.slots .on{background:#3b6e8f;border-color:#3b6e8f;color:#fff}
+.slots button:disabled{background:transparent;color:#a4aeb6;text-decoration:line-through;cursor:not-allowed;border-style:dashed}
+.ta{width:100%;min-height:76px;border-radius:14px;border:1.5px solid #e2ddd5;background:#fff;padding:12px 14px;font:500 15.5px/1.45 Nunito,sans-serif;color:#1f2a33;resize:none}
+.ta:focus{border-color:#3b6e8f;outline:none;box-shadow:0 0 0 3px #dbe8f0}
+.sum{display:flex;flex-direction:column;gap:1px}.sum strong{font-size:16px}.sum small{color:#5e6b75;font-size:13.5px}
+.fld{display:flex;flex-direction:column;gap:6px}.fld>span{font-weight:800;font-size:14px}
+/* booking detail */
+.when{display:flex;gap:12px;align-items:center}
+.when .f1 strong{font-size:17px}
+.stg{list-style:none;margin:0;padding:0;display:flex;flex:none}
+.stg li{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12.5px;font-weight:800;color:#8a959e;position:relative}
+.stg li:not(:first-child):before{content:"";position:absolute;top:13px;right:calc(50% + 17px);width:calc(100% - 34px);height:2px;background:#e2ddd5}
+.stg li.dn:before,.stg li.on:before{background:#3b6e8f}
+.stg i{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:#ece8e1;font-style:normal;color:#7a8791;font-size:13px}
+.stg .dn i{background:#3b6e8f;color:#fff}.stg .on i{background:#fff;border:2px solid #3b6e8f;color:#3b6e8f}
+.stg .dn,.stg .on{color:#2c5873}
+.hero{border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:6px}
+.hero .hh{display:flex;gap:10px;align-items:center;font-weight:900;font-size:18px;line-height:1.25}
+.hero p{margin:0;font-size:15px;line-height:1.5}
+.hero.wait{background:#eaf1f5;color:#24445a}
+.hero.act{background:#fdebd5;color:#5c3608}
+.hero.ok{background:#e3f1e8;color:#21553a}
+.hero.mut{background:#ece9e4;color:#3d4851}
+.hero.warm{background:#fbefdc;color:#5c3e10}
+.cd{display:inline-flex;gap:6px;align-items:center;font-weight:900;font-size:14px;background:rgba(255,255,255,.65);border-radius:99px;padding:5px 11px;align-self:flex-start;white-space:nowrap}
+.bub{display:flex;gap:10px;align-items:flex-start}.bub p{margin:0;background:#fff;border:1px solid #ece7df;border-radius:4px 16px 16px 16px;padding:10px 12px;font-size:14.5px;color:#33424d;line-height:1.45;flex:1}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{display:flex;gap:12px;align-items:center;background:#fff;border:1.5px solid #e2ddd5;border-radius:16px;padding:11px 14px;min-height:54px;text-align:left;width:100%}
+.opt.on{border-color:#3b6e8f;box-shadow:0 0 0 3px #dbe8f0}
+.rd{width:22px;height:22px;border-radius:50%;border:2px solid #b9c5cd;flex:none}.on>.rd{border:7px solid #3b6e8f}
+.tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;background:#fff;border:1px solid #ece7df;border-radius:16px;overflow:hidden}
+.tl li{display:flex;gap:12px;align-items:center;padding:10px 14px;border-top:1px solid #f2eee8}.tl li:first-child{border-top:0}
+.tl i{width:8px;align-self:stretch;border-radius:4px;flex:none}
+.tl .g i{background:#3f8a62}.tl .a i{background:#e2a25f}.tl .r i{background:#c0584a}
+.tl strong{font-size:14.5px}.tl small{font-weight:800;font-size:13.5px}
+.tl .g small{color:#2b6745}.tl .a small{color:#7f5212}.tl .r small{color:#93352a}
+.tl li.now{background:#f5f9fb}
+.nowt{font-size:12px;font-weight:900;color:#2c5873;background:#e2edf3;border-radius:99px;padding:2px 9px}
+.rnow{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+.rnow strong{font-size:24px;line-height:1.1}
+.lst{display:flex;flex-direction:column;padding:4px 0}
+.lrow{display:flex;gap:12px;align-items:center;text-align:left;border:0;background:none;padding:10px 16px;min-height:60px;width:100%;border-top:1px solid #f2eee8}
+.lst .lrow:first-child{border-top:0}
+.lrow:disabled{cursor:default}.lrow:disabled .f1 strong{color:#7a8791}
+.lri{width:40px;height:40px;border-radius:12px;background:#eef4f7;color:#3b6e8f;display:grid;place-items:center;flex:none}
+.lri.dg{background:#fbe9e6;color:#a8443a}
+.note{display:flex;gap:10px;background:#eef4f7;border-radius:14px;padding:12px 14px;font-size:14px;color:#33505f;line-height:1.45}
+.note .ic{margin-top:1px}
+.okc{display:flex;gap:12px;align-items:center;background:#e3f1e8;color:#21553a;border-radius:16px;padding:14px}
+.okc div{display:flex;flex-direction:column}.okc small{font-size:13.5px;color:#2f5d43}
+.sup{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sup button{display:flex;flex-direction:column;align-items:center;gap:4px;background:#fff;border:1px solid #ece7df;border-radius:14px;padding:12px 4px;font-size:13px;font-weight:800;color:#2c5873;min-height:64px}
+.sup .sh{background:#fbe4e7;border-color:#f6d0d6;color:#9e3044}
+.alt{display:flex;gap:10px;align-items:center}
+.alt .btn{width:auto;min-height:40px;padding:0 14px;font-size:14px;border-radius:12px}
+.tot{display:flex;justify-content:space-between;align-items:center;font-size:15px;color:#5e6b75}.tot strong{font-size:20px;color:#1f2a33}
+.ck{display:flex;gap:12px;align-items:center;border:0;background:none;padding:6px 0;text-align:left;font-weight:700;font-size:15px;min-height:44px}
+.cb{width:24px;height:24px;border-radius:7px;border:2px solid #b9c5cd;display:grid;place-items:center;flex:none;color:#fff;background:#fff}
+.cb.on{background:#3b6e8f;border-color:#3b6e8f}
+.how{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.how li{display:flex;gap:12px;align-items:flex-start}.how b{width:30px;height:30px;border-radius:50%;background:#e2edf3;color:#2c5873;display:grid;place-items:center;flex:none}
+.how div{display:flex;flex-direction:column}.how small{color:#5e6b75;font-size:14px}
+.payb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:18px 10px}
+.payb strong{font-size:38px;font-weight:900;line-height:1.1}
+.demo-b{display:flex;gap:8px;align-items:center;justify-content:center;background:#fff6e8;border:1.5px dashed #f2c48f;color:#7f5212;border-radius:12px;padding:8px 10px;font-size:13.5px;font-weight:800}
+.spin{width:22px;height:22px;border-radius:50%;border:3px solid rgba(255,255,255,.4);border-top-color:#fff;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.rtab{width:100%;border-collapse:collapse;font-size:14px;background:#fff;border-radius:14px;overflow:hidden}
+.rtab th,.rtab td{padding:9px 12px;text-align:left;border-bottom:1px solid #f0ebe4;vertical-align:top}
+.rtab th{font-size:12.5px;color:#5e6b75;background:#faf8f5}
+
+.tc{display:flex;gap:6px;align-items:center;background:#fff;border:1px solid #ece6dd;border-radius:18px;padding:6px 10px 6px 6px}
+.tc:hover{border-color:#b9cfdc}
+.tcm{display:flex;gap:12px;align-items:center;flex:1;text-align:left;border:0;background:none;padding:8px;border-radius:14px}
+.tcb{display:flex;flex-direction:column;gap:2px;flex:1}.tcb strong{font-size:16.5px}.tcb small{color:#5e6b75;font-size:13.5px}
+.fee{font-weight:800;font-size:14.5px;color:#1f2a33}.fee em{font-style:normal;color:#9e3044;font-weight:700}
+.shd{border:0;background:none;padding:2px;min-width:44px;min-height:44px;display:grid;place-items:center;border-radius:12px;flex:none}
+.kp2 strong{font-size:15.5px}.kp2 small{color:#5e6b75;font-size:13px}.kp2{margin-top:10px}
+.shd:hover{background:#f1f5f8}
+.meta{margin:-4px 0 0;color:#56636d;font-size:14.5px;line-height:1.55}
+.hint{margin:0;text-align:center;color:#5e6b75;font-size:13.5px}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.acts .btn{min-height:48px;font-size:15px}
+.tog{display:flex;gap:18px;border-bottom:1px solid #e6e0d7}
+.tog button{border:0;background:none;padding:6px 0 10px;font-weight:800;color:#7a8791;border-bottom:2.5px solid transparent;margin-bottom:-1px;min-height:40px}
+.tog .on{color:#1f2a33;border-color:#3b6e8f}
+.btn.sm{width:auto;min-height:40px;font-size:14px;padding:0 14px;border-radius:12px}
+.relh{display:flex;gap:14px;align-items:center}.relh div{display:flex;flex-direction:column;gap:4px}
+.lg>div{display:grid;grid-template-columns:14px 92px 1fr;gap:8px;align-items:center;font-size:14px}
+.dot{width:12px;height:12px;border-radius:50%}
+.sos2{background:#fff;border:1px solid #f3d5db;border-radius:16px}.sos2 .lri{background:#fbe4e7;color:#c8475d}
+.acc{background:#fff;border:1px solid #ece6dd;border-radius:16px;overflow:hidden}
+.acch{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;background:none;padding:14px 16px;min-height:54px;text-align:left;font-size:15.5px}
+.accb{padding:0 16px 14px}
+.hero p:empty{display:none}
+.hero.good{background:linear-gradient(135deg,#3b6e8f,#2c5873);color:#fff;box-shadow:0 10px 24px -12px rgba(44,88,115,.7)}
+.hero.good .cd{background:rgba(255,255,255,.18);color:#fff}
+.hero.act{background:#e4eef5;color:#1f3f55}
+.chip.act{background:#3b6e8f;color:#fff}
+.bk.act{border-color:#9cc0d6;box-shadow:0 0 0 2px #dbe8f0}
+.fchs{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fch{display:inline-flex;gap:4px;align-items:center;border:1.5px solid #e2ddd5;background:#fff;border-radius:999px;min-height:38px;padding:0 12px 0 14px;font:700 14px inherit;font-family:inherit;color:#33414c;cursor:pointer}
+.fch.on{background:#2c5873;border-color:#2c5873;color:#fff}.fclr{border:0;background:none;color:#2c5873;font-weight:800;font-size:14px;min-height:38px;padding:0 6px;text-decoration:underline;font-family:inherit}
+.ph2 .f1{display:flex;flex-direction:column;gap:1px}.ph2 .h1{margin:0}.pq{display:flex;gap:6px;align-items:center;color:#5e6b75;font-size:13.5px}.pq .ic{color:#3b6e8f;flex:none}
+.ptg{margin-top:2px}.sdt{display:grid;grid-template-columns:repeat(3,1fr);padding:14px 6px;text-align:center}.sdt>div{display:flex;flex-direction:column;align-items:center;gap:2px}.sdt>div+div{border-left:1px solid #f0ebe4}.sdt .ic{color:#3b6e8f;margin-bottom:4px}.sdt strong{font-size:14px}.sdt small{color:#5e6b75;font-size:13px}
+.gg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.gt{display:flex;flex-direction:column;align-items:flex-start;text-align:left;background:#fff;border:1px solid #ece6dd;border-radius:18px;padding:8px 8px 12px;font:inherit;color:inherit;cursor:pointer;min-width:0}
+.gt:hover{border-color:#d6cfc4}.gph{width:100%;height:110px;border-radius:13px;display:grid;place-items:center;font-weight:900;font-size:32px;color:#2c4a5e;position:relative;margin-bottom:8px}
+.grt{position:absolute;left:7px;bottom:7px;background:rgba(255,255,255,.94);border-radius:999px;padding:2px 8px;font-size:12.5px;font-weight:900;display:flex;gap:3px;align-items:center;color:#1f2a33}
+.gnm{font-size:14.5px;line-height:1.25;padding:0 2px}.gsp{color:#5e6b75;font-size:12.5px;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.gfe{font-size:14px;margin:4px 0 2px;padding:0 2px}.gt .nxt{font-size:12px;padding:0 2px}
+.stb{border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px 0;min-width:66px;min-height:44px;align-self:center;border-radius:12px;flex:none;cursor:pointer;font-family:inherit}.stb:hover{background:#f6f2ec}.stv{display:inline-flex;gap:4px;align-items:center;font-weight:900;font-size:17px;color:#1f2a33;background:#fbf1de;border:1px solid #f0dcb4;border-radius:12px;padding:5px 8px}.stb small{font-size:12px;color:#5e6b75;font-weight:700;white-space:nowrap}
+.tcm2{display:flex;gap:10px;align-items:center}.rt{display:flex;gap:6px;align-items:center;font-size:13.5px;color:#5e6b75;margin:2px 0}.rt b{color:#1f2a33;font-size:15px;font-weight:900}
+.nxt{display:inline-flex;gap:4px;align-items:center;font-size:12.5px;white-space:nowrap;font-weight:700;color:#2c6a4c;margin-top:2px}.nxt.off{color:#9e3044}
+.empty{text-align:center;padding:24px 8px;display:flex;flex-direction:column;gap:10px;align-items:center}
+.frow{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.fchips{display:flex;gap:6px}
+.fch{border:1.5px solid #e2ddd5;background:#fff;border-radius:99px;min-height:38px;padding:0 13px;font-weight:800;font-size:14px;color:#4a5761}
+.fch.on{background:#1f2a33;border-color:#1f2a33;color:#fff}
+.sortb{display:inline-flex;gap:6px;align-items:center;border:0;background:none;font-weight:800;font-size:14px;color:#2c5873;min-height:38px;padding:0 4px;white-space:nowrap}
+.pills{display:flex;gap:8px;flex-wrap:wrap}
+.pills span{display:inline-flex;gap:6px;align-items:center;background:#fff;border:1px solid #ece6dd;border-radius:99px;padding:6px 12px;font-weight:800;font-size:14px;color:#33424d}
+.pills .ic{color:#3b6e8f}
+.psec{display:flex;flex-direction:column;gap:8px}
+.chips.wr{flex-wrap:wrap}
+.clin{display:flex;gap:12px;align-items:flex-start}
+.clin small{color:#5e6b75;font-size:13.5px;display:block}
+.ver{display:flex;gap:6px;align-items:center;color:#2b6745;font-weight:800;font-size:14px;margin:0}
+.calh{display:flex;justify-content:space-between;align-items:center}
+.calh strong{font-size:18px}
+.calh .ib:disabled{opacity:.3}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cw{font-size:12px;font-weight:800;color:#8a959e;padding-bottom:2px}
+.cdd{aspect-ratio:1;border:0;border-radius:50%;background:none;font-weight:800;font-size:15px;color:#b3bbc1;position:relative;min-height:40px}
+.cdd.av{color:#1f2a33;background:#e8f0f5}
+.cdd.av:hover{background:#d6e5ee}
+.cdd.on{background:#3b6e8f;color:#fff}
+.cdd.td{box-shadow:inset 0 0 0 2px #3b6e8f}
+.hero .was{margin:6px 0 0;font-size:13.5px;text-decoration:line-through;opacity:.75}
+.cdd:disabled{cursor:default}
+.cdd.cur::after{content:'';position:absolute;left:50%;bottom:5px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#c9822f}
+.calk .curk{width:8px;height:8px;border-radius:50%;background:#c9822f;margin-left:10px}
+.calk{display:flex;gap:6px;align-items:center;margin:-6px 0 0;font-size:12.5px;color:#5e6b75}
+.calk i{width:12px;height:12px;border-radius:50%;background:#e8f0f5;border:1px solid #c9dbe6}
+.opt .lri{width:36px;height:36px}
+.sw{width:44px;height:26px;border-radius:99px;background:#cfd6dc;position:relative;flex:none;transition:background .2s}
+.sw i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw.on{background:#3b6e8f}.sw.on i{left:21px}
+.when.tap{display:flex;gap:12px;align-items:center;width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.cnt{background:#2c5873;color:#fff;border-radius:999px;min-width:24px;height:24px;display:grid;place-items:center;font-size:13px;font-weight:800;padding:0 7px}
+.pkl{display:flex;flex-direction:column;gap:10px}.pk{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.pk .f1{display:flex;flex-direction:column;gap:3px}.pk strong{font-size:16px}.pkx{color:#5e6b75;font-size:14px;line-height:1.4}.pk.on{border-color:#2c5873;background:#f3f8fb}.pk .cb{margin-top:2px}
+.tin{font-size:18px;display:block}.rvi{display:flex;gap:6px;align-items:center;margin-top:4px}.rvi small{color:#5e6b75}
+.bkd{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0 4px}.bkd div{display:flex;flex-direction:column;gap:2px}.bkd small{color:#6d7a84;font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}.bkd strong{font-size:15px}.bkd span{color:#5e6b75;font-size:13.5px}
+.lrow.shr{border:1px solid #ece6dd;background:#fff;border-radius:16px}
+.rtabs{display:flex;gap:4px;border-bottom:1px solid #e3ddd3;margin-bottom:-4px}
+.rtabs button{border:0;background:none;padding:10px 14px;font:600 14px Inter,sans-serif;color:#6d7a84;border-bottom:2.5px solid transparent;margin-bottom:-1px;display:inline-flex;gap:7px;align-items:center;min-height:44px}
+.rtabs .on{color:#1f2a33;border-color:#3b6e8f}
+.rtabs b{background:#3b6e8f;color:#fff;border-radius:99px;font-size:11.5px;padding:0 7px;line-height:19px}
+.side .sn{min-height:38px}
+.rvc{display:flex;gap:14px;align-items:center;text-align:left;width:100%;padding:12px 16px}
+.rvc:hover{border-color:#b9cfdc}
+.rvn{font-size:30px;font-weight:900;line-height:1}
+.stars{display:inline-flex;gap:2px}
+.rvs{display:flex;gap:18px;align-items:center;background:#faf8f5;border-radius:16px;padding:14px}
+.rvbig{display:flex;flex-direction:column;align-items:center;gap:4px;flex:none}
+.rvbig strong{font-size:38px;font-weight:900;line-height:1}.rvbig small{color:#5e6b75;font-size:12.5px}
+.rvd{flex:1;display:flex;flex-direction:column;gap:4px}
+.rvd div{display:grid;grid-template-columns:10px 1fr 22px;gap:8px;align-items:center;font-size:12.5px;font-weight:800;color:#5e6b75}
+.rvd i{height:7px;border-radius:4px;background:#ece7df;overflow:hidden}.rvd b{display:block;height:100%;background:#e2a25f;border-radius:4px}
+.rvd small{text-align:right}
+.rvl{display:flex;flex-direction:column}
+.rv{padding:12px 0;border-top:1px solid #f0ebe4;display:flex;flex-direction:column;gap:6px}
+.rv:first-child{border-top:0}
+.rv p{margin:0;font-size:15px;line-height:1.5;color:#33424d}
+.rv small{font-size:12.5px}
+/* sheet + toast */
+.scrim{position:absolute;inset:0;background:rgba(25,35,45,.42);border:0;padding:0;width:100%;cursor:default;animation:fd .2s ease}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:28px 28px 0 0;padding:12px 20px 22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 -10px 30px rgba(30,40,50,.15);max-height:88%;overflow-y:auto;animation:up .25s ease}
+.grab{width:44px;height:5px;border-radius:3px;background:#d9d4cc;align-self:center}
+.refbox{display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:18px;padding:16px;text-align:center}
+.refbox.g{background:#e3f1e8;color:#21553a}.refbox.a{background:#fbefdc;color:#6a440d}.refbox.r{background:#f6e1df;color:#7d2c22}
+.refbox small{font-size:14px;font-weight:800}.refbox strong{font-size:34px;color:#1f2a33;line-height:1.1;font-weight:900}.refbox span{font-size:13.5px;font-weight:800}
+.lg{display:flex;flex-direction:column;gap:10px}.lg div{display:flex;gap:10px;align-items:center}
+.toast{position:absolute;left:12px;right:12px;top:40px;background:#1f2a33;color:#fff;border-radius:16px;padding:12px 12px 12px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 12px 30px rgba(0,0,0,.25);z-index:5;animation:dn .3s ease}
+.toast>button:first-of-type{flex:1;display:flex;gap:10px;align-items:center;border:0;background:none;color:#fff;text-align:left;font-weight:700;font-size:14.5px;padding:0;line-height:1.35}
+.toast .x{width:36px;height:36px;border:0;background:rgba(255,255,255,.12);border-radius:50%;color:#fff;display:grid;place-items:center;padding:0}
+@keyframes up{from{transform:translateY(40px);opacity:0}}@keyframes fd{from{opacity:0}}@keyframes dn{from{transform:translateY(-20px);opacity:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+/* ---------- dashboard ---------- */
+.dash{height:820px;min-width:760px;border-radius:16px;overflow:hidden;display:grid;grid-template-columns:196px minmax(0,1fr);background:#f6f3ee;color:#1f2a33;font:14.5px/1.5 Inter,sans-serif;border:1px solid #dcd5ca;color-scheme:light;position:relative;box-shadow:0 30px 60px -30px rgba(20,30,40,.35)}
+.side{background:#fff;border-right:1px solid #ebe6de;display:flex;flex-direction:column;padding:18px 10px;gap:3px}
+.logo{display:flex;align-items:center;gap:9px;font:900 19px Nunito,sans-serif;padding:0 8px 16px}
+.logo span{width:24px;height:24px;border-radius:50%;background:conic-gradient(#3b6e8f 0 50%,#f2a65a 0)}
+.sn{display:flex;gap:10px;align-items:center;border:0;background:none;border-radius:10px;padding:0 10px;min-height:42px;font-weight:600;color:#3c4a55;text-align:left;width:100%}
+.sn.on{background:#e8f0f5;color:#24445a}
+.sn .ct2{margin-left:auto;background:#f2a65a;color:#3a2405;border-radius:99px;font-size:12px;font-weight:700;padding:0 7px;line-height:20px}
+.sme{margin-top:auto;display:flex;gap:10px;align-items:center;padding:12px 6px 0;border-top:1px solid #f0ebe4}
+.sme div{display:flex;flex-direction:column;line-height:1.3}.sme small{color:#6d7a84;font-size:12px}
+.dmn{overflow-y:auto;padding:22px 24px 30px;display:flex;flex-direction:column;gap:16px}
+.dh{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
+.dh h2{margin:0;font:900 26px/1.15 Nunito,sans-serif}.dh p{margin:2px 0 0;color:#5e6b75;font-size:13.5px;max-width:70ch}
+.pnl{background:#fff;border:1px solid #ebe6de;border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.pnh{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.pnh h3{margin:0;font:700 15.5px Inter,sans-serif}.pnh small{color:#6d7a84;font-size:12.5px}
+.g2w{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{text-align:left;font-weight:600;color:#6d7a84;font-size:12.5px;padding:6px 8px;border-bottom:1px solid #ebe6de}
+.tbl td{padding:11px 6px;border-bottom:1px solid #f2eee8;vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl small{display:block;color:#6d7a84;font-size:12.5px}
+.tbl .nw{white-space:nowrap}
+.wb{height:36px;border-radius:9px;padding:0 12px;font:600 13.5px Inter,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;border:1px solid transparent}
+.wb.pri{background:#3b6e8f;color:#fff}.wb.pri:hover{background:#335f7c}
+.wb.sec{background:#fff;color:#2c5873;border-color:#cfdde6}
+.wb.sec.dng{color:#a23347;border-color:#ecc9cf}
+.wb.gh{background:transparent;color:#4a5761}
+.wb.dng{color:#a23347}
+.wb:disabled{opacity:.5;cursor:not-allowed}
+.rowb{display:flex;gap:6px;flex-wrap:nowrap;justify-content:flex-end}
+.dueb{display:flex;flex-direction:column;gap:3px;align-items:flex-start}.dueb b{font-weight:600;white-space:nowrap;font-size:13.5px}
+.qn{font-style:italic;max-width:24ch;margin-top:3px}
+.due{display:inline-flex;gap:5px;align-items:center;font-weight:600;font-size:12.5px;color:#3c4a55;background:#eef1f3;padding:4px 9px;border-radius:99px;white-space:nowrap}
+.due.hot{background:#fde6cc;color:#7a420b}
+.dchip{display:inline-flex;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;white-space:nowrap;background:#eef1f3;color:#3c4a55}
+.dchip.ok{background:#e1f0e6;color:#2b6745}.dchip.act{background:#fde6cc;color:#7a420b}.dchip.new{background:#e2edf3;color:#2c5873}.dchip.dg{background:#fbe4e7;color:#9e3044}
+.dempty{color:#6d7a84;font-size:13.5px;padding:8px 0}
+.kps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.kp{background:#fff;border:1px solid #ebe6de;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column}
+.kp strong{font:900 28px/1.1 Nunito,sans-serif;color:#24445a}.kp span{font-weight:600;font-size:13.5px}.kp small{color:#6d7a84;font-size:12px}
+.banner{display:flex;gap:12px;align-items:flex-start;border-radius:14px;padding:13px 16px}
+.banner div{display:flex;flex-direction:column;gap:1px}.banner small{font-size:13px}
+.banner.r{background:#f6e1df;border:1px solid #ecc6c1;color:#7d2c22}
+.banner.x{background:#8f3a30;color:#fff}.banner.x small{color:#f6dcd8}
+.banner.i{background:#eaf1f5;color:#24445a}
+.day h4{margin:4px 0 6px;font:700 13px Inter,sans-serif;color:#6d7a84}
+.srow{display:flex;gap:14px;align-items:center;padding:10px 0;border-top:1px solid #f2eee8}
+.srow:first-of-type{border-top:0}
+.srow time{font-weight:700;width:78px;white-space:nowrap}
+.srow .f1 small{font-size:12.5px;color:#6d7a84}
+/* modal */
+.mdl{position:absolute;inset:0;background:rgba(25,35,45,.42);display:grid;place-items:center;z-index:4;padding:20px;animation:fd .2s ease}
+.mbox{width:min(640px,100%);max-height:100%;overflow-y:auto;background:#fff;border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(20,30,40,.3)}
+.mbox h3{margin:0;font:800 19px/1.3 Nunito,sans-serif}.mbox p{margin:0;color:#5e6b75;font-size:13.5px}
+.mopt{display:flex;gap:12px;align-items:flex-start;border:1px solid #dcd6cc;border-radius:12px;padding:11px 12px;background:#fff;text-align:left;width:100%}
+.mopt.on{border-color:#3b6e8f;box-shadow:0 0 0 3px #dbe8f0}.mopt:disabled{opacity:.55;cursor:not-allowed}
+.mopt div{display:flex;flex-direction:column}.mopt small{color:#5e6b75;font-size:12.5px}
+.mopt .rd{width:20px;height:20px;margin-top:1px}
+.mopt.on>.rd{border:6px solid #3b6e8f}
+.wsl{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.wsl>div{display:flex;flex-direction:column;gap:5px}.wsl>div>small{font-weight:600;color:#5e6b75;font-size:12px;white-space:nowrap}
+.wsl button{border:1px solid #dcd6cc;border-radius:8px;min-height:32px;font:600 12.5px Inter,sans-serif;background:#fff;padding:0 4px;white-space:nowrap}
+.wsl button.on{background:#3b6e8f;border-color:#3b6e8f;color:#fff}
+.wsl button:disabled{background:#f3f0eb;color:#b3bbc1;border-color:#efebe4;text-decoration:line-through;cursor:not-allowed}
+.wta{width:100%;min-height:62px;border:1px solid #dcd6cc;border-radius:10px;padding:9px 12px;font:14px/1.5 Inter,sans-serif;resize:none;color:#1f2a33;background:#fff}
+.wta:focus{outline:none;border-color:#3b6e8f;box-shadow:0 0 0 3px #dbe8f0}
+.imp{display:flex;gap:9px;align-items:flex-start;border-radius:10px;padding:10px 12px;font-size:13.5px}
+.imp.a{background:#fbefdc;color:#6a440d}.imp.g{background:#e3f1e8;color:#21553a}.imp.r{background:#f6e1df;color:#7d2c22}
+.mck{display:flex;gap:12px;align-items:center;border:1px dashed #cfc8bd;border-radius:12px;padding:10px 12px;background:#fff;text-align:left;width:100%}
+.mck .cb{width:22px;height:22px}
+.mck div{display:flex;flex-direction:column}.mck small{color:#5e6b75;font-size:12.5px}
+.mck:disabled{opacity:.55;cursor:not-allowed}
+.mft{display:flex;justify-content:flex-end;gap:8px;align-items:center}
+.mft .hint{margin-right:auto;color:#6d7a84;font-size:12.5px}
+.dtoast{position:absolute;right:18px;bottom:18px;background:#1f2a33;color:#fff;border-radius:12px;padding:12px 14px;display:flex;gap:10px;align-items:center;max-width:380px;box-shadow:0 12px 30px rgba(0,0,0,.25);z-index:5;font-size:13.5px;animation:up .3s ease}
+.dtoast button{border:0;background:rgba(255,255,255,.12);color:#fff;border-radius:50%;width:30px;height:30px;display:grid;place-items:center;padding:0;flex:none}
+.score{display:flex;gap:22px;align-items:center}
+.score strong{flex:none;font:900 56px/1 Nunito,sans-serif;letter-spacing:-.02em}
+.score div{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.sbar{display:flex;gap:3px;height:30px;position:relative;margin-top:6px}
+.sbar span{display:grid;place-items:center;border-radius:6px;font-size:11.5px;font-weight:600;color:#fff}
+.sbar .x{background:#8f3a30}.sbar .r{background:#c0584a}.sbar .a{background:#e2a25f;color:#3a2405}.sbar .g{background:#3f8a62}
+.sbar i{position:absolute;top:-7px;bottom:-7px;width:4px;margin-left:-2px;border-radius:2px;background:#1f2a33;box-shadow:0 0 0 2px #fff}
+.sbl{position:relative;height:16px}.sbl small{position:absolute;transform:translateX(-50%);font-size:11.5px;color:#6d7a84}.sbl small:first-child{transform:none}.sbl small:last-child{transform:translateX(-100%)}
+.rgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rgrid div{display:flex;flex-direction:column;gap:3px;background:#faf8f5;border:1px solid #ebe6de;border-radius:12px;padding:12px}
+.rgrid strong{display:flex;gap:7px;align-items:center;font-size:14px}.rgrid strong .ic{color:#3b6e8f}.rgrid small{color:#5e6b75;font-size:12.5px;line-height:1.5}
+/* log + notes */
+.logw{margin-top:30px}
+.logh{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
+.logh h2{margin:0;font:900 24px/1.2 Nunito,sans-serif}.logh p{margin:0;color:var(--mu)}
+.log{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:16px;max-height:340px;overflow-y:auto}
+.log li{display:grid;grid-template-columns:150px 96px minmax(0,1fr);gap:12px;padding:11px 16px;border-top:1px solid var(--line);align-items:baseline}
+.log li:first-child{border-top:0}
+.log time{color:var(--mu);font-size:13.5px;font-weight:700;white-space:nowrap}
+.log .wh{font-size:12px;font-weight:900;border-radius:99px;padding:2px 9px;justify-self:start;white-space:nowrap}
+.log .cl{background:#e2edf3;color:#2c5873}.log .th{background:#efe6f6;color:#5b3d78}.log .sys{background:light-dark(#ece9e4,#2a3238);color:var(--mu)}
+.log p{margin:0}.log small{display:block;color:var(--mu);font-size:13.5px}
+@media(max-width:700px){.log li{grid-template-columns:minmax(0,1fr);gap:2px}}
+.notes{margin:30px auto 50px}
+.notes details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 18px}
+.notes summary{cursor:pointer;font-weight:900;font-size:18px;min-height:48px;display:flex;align-items:center}
+.notes ul{margin:4px 0 14px;padding-left:20px;display:flex;flex-direction:column;gap:8px;max-width:95ch}
+.foot{color:var(--mu);font-size:13.5px;margin:14px 0 0}
+</style>
+</head>
+<body>
+<header class="wrap top">
+  <h1>EmpathOS booking, cancellation and rescheduling</h1>
+  <p>A clickable prototype of the Version 2 policy. The client's Android app and Dr. Ayesha Khan's therapist dashboard share one set of bookings, so an action on one side shows up on the other. Move the demo clock to watch deadlines pass and refund amounts change. Sample people, prices and times; payments are dummy.</p>
+</header>
+<section class="wrap demo" id="demo" aria-label="Demo controls"></section>
+<div class="wrap"><div class="ptabs" id="ptabs" role="tablist" aria-label="Choose a screen"></div></div>
+<main class="wrap stage" id="stage" data-pane="client">
+  <div class="pane pc"><div class="phone"><div class="scr" id="phone"></div></div><p class="cap">Client app · Android</p></div>
+  <div class="pane pt"><div class="dash" id="dash"></div><p class="cap">Therapist dashboard · web</p></div>
+</main>
+<section class="wrap logw" aria-labelledby="logt">
+  <div class="logh"><h2 id="logt">What just happened</h2><p>Every action, newest first, with the policy rule behind it.</p></div>
+  <ol class="log" id="log"></ol>
+</section>
+<section class="wrap notes">
+  <details>
+    <summary>Design decisions behind these screens</summary>
+    <ul>
+      <li><b>Show only what the moment needs.</b> Each screen answers one question: who, when, and what to do next. Refund amounts, deadlines and rules appear only at the step where they matter, such as the cancel sheet.</li>
+      <li><b>Matches how people think about appointments.</b> Book, wait for a yes, pay, then the session is yours. The 3-step tracker appears only until the session is booked. After that, the screen is just the session, with Join, Reschedule and Cancel.</li>
+      <li><b>A calendar with a number for sessions kept.</b> It sits on the therapist's profile with a plain label ("Keeps 98% of sessions"), so the number never stands alone. A calendar was chosen so it can't be confused with the Safety Hub shield. Colour and label say the same thing, and tapping it explains more.</li>
+      <li><b>Details on demand.</b> The cancel sheet shows only the amount you'd get back. "Why this amount?" reveals the timeline. The note to the therapist is hidden behind "Add a note". The full rules sit in Me, in collapsible sections.</li>
+      <li><b>One main action per screen.</b> One primary button at the bottom, within thumb reach, and at most one quiet alternative under it.</li>
+      <li><b>Safe defaults.</b> "Keep my session" is the main button when cancelling, and the current booking never changes until both sides agree.</li>
+      <li><b>Short words, real times.</b> Short sentences, real dates instead of "24 hrs before", no policy language.</li>
+      <li><b>Calm visuals.</b> The usual EmpathOS blue and apricot, rose only for the Safety Hub, and touch targets of 44px or more.</li>
+    </ul>
+  </details>
+  <p class="foot">Other therapists in the list answer requests automatically after 30 min of demo time, and other clients on the dashboard respond on their own after an hour. In an emergency in Pakistan, call Rescue 1122.</p>
+</section>
+<script>
+{
+const H=36e5,M=6e4,D=864e5;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const IP={back:'M15 18l-6-6 6-6',chev:'M9 18l6-6-6-6',chevd:'M6 9l6 6 6-6',shield:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',cal:'M4 6h16v14H4zM4 10h16M9 3v4M15 3v4',check:'M5 12l5 5 9-10',x:'M6 6l12 12M18 6L6 18',refresh:'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',wallet:'M3 7h16v12H3zM3 7l12-4v4M16 13h.01',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',bell:'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',heart:'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z',home:'M4 11l8-7 8 7v9H4z',mic:'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3',book:'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',users:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3',grad:'M2 9l10-5 10 5-10 5zM6 11v5c3 2 9 2 12 0v-5',brief:'M3 8h18v12H3zM8 8V5h8v3M3 13h18',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',leaf:'M5 19c0-9 6-14 15-14 0 9-5 15-14 15M5 19l7-7',alert:'M12 3l10 18H2zM12 10v5M12 18h.01',lock:'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3',star:'M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.3L12 17.5 6.5 20.4l1-6.3L3 9.7l6.2-.9z',video:'M3 7h12v10H3zM15 10l6-3v10l-6-3',inbox:'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5',chart:'M4 20V10M10 20V4M16 20v-7M22 20H2',doc:'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7',search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5',send:'M4 12l16-8-6 16-3-7z',msg:'M4 5h16v11H9l-5 4z',pin:'M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5',sort:'M4 7h11M4 12h7M4 17h4M18 5v14M15 16l3 3 3-3',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'};
+const I=(n,s=20)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${IP[n]}"/></svg>`;
+const T0=new Date(2026,11,7,10,0,0,0).getTime();
+const at=(dd,h,m=0)=>{const d=new Date(T0);d.setDate(d.getDate()+dd);d.setHours(h,m,0,0);return d.getTime()};
+const sod=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()};
+const addD=(t,n)=>{const d=new Date(t);d.setDate(d.getDate()+n);return d.getTime()};
+const MF=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fT=t=>{const d=new Date(t),h=d.getHours();return (h%12||12)+':'+String(d.getMinutes()).padStart(2,'0')+' '+(h<12?'AM':'PM')};
+const fD=t=>{const d=new Date(t);return DN[d.getDay()]+' '+d.getDate()+' '+MN[d.getMonth()]};
+const fDT=t=>{const n=Math.round((sod(t)-sod(S.now))/D);return (n===0?'today':n===1?'tomorrow':n===-1?'yesterday':fD(t))+', '+fT(t)};
+const Cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+const dur=ms=>{const m=Math.max(0,Math.round(ms/M));if(m<60)return m+' min';const h=Math.floor(m/60),r=m%60;if(h<48)return h+' hr'+(h>1?'s':'')+(r?' '+r+' min':'');const d=Math.floor(h/24),x=h%24;return d+' days'+(x?' '+x+' hr'+(x>1?'s':''):'')};
+const rs=n=>'Rs '+Math.round(n).toLocaleString('en-US');
+const W=w=>{const i=Math.floor(w),f=Math.round((w-i)*100);const fs=f===25?'¼':f===50?'½':f===75?'¾':'';return (i||!fs?String(i):'')+fs};
+const nb=w=>W(w)+' broken session'+(w>1?'s':'');
+
+const TH={
+  ak:{name:'Dr. Ayesha Khan',short:'Dr. Khan',ini:'AK',col:'#cfe0ea',role:'Clinical psychologist',spec:'Anxiety, stress, low mood',tags:['Anxiety','Stress'],lang:'Urdu, English',g:'f',fee:3000,yrs:9},
+  fr:{name:'Dr. Faraz Rizvi',short:'Dr. Rizvi',ini:'FR',col:'#e4dcef',role:'Clinical psychologist',spec:'Anxiety, sleep',tags:['Anxiety'],lang:'Urdu, English, Pashto',g:'m',fee:2500,yrs:7,rel:{n:40,b:.25}},
+  ms:{name:'Mehwish Saleem',short:'Ms. Saleem',ini:'MS',col:'#f4dccf',role:'Counselling psychologist',spec:'Stress, relationships',tags:['Stress'],lang:'Urdu, Punjabi',g:'f',fee:2000,yrs:5,rel:{n:36,b:1.5}},
+  os:{name:'Dr. Omar Siddiqui',short:'Dr. Siddiqui',ini:'OS',col:'#dcebdc',role:'Psychiatrist',spec:'Anxiety, mood',tags:['Anxiety'],lang:'Urdu, English, Sindhi',g:'m',fee:3500,yrs:3,rel:{n:4,b:0}}
+};
+Object.assign(TH.ak,{about:'I work with adults going through anxiety, stress and low mood. Sessions are calm and practical: we talk at your pace and build small steps that fit your life.',help:['Anxiety','Stress','Low mood','Work burnout','Sleep problems','Self-esteem'],quals:'MS Clinical Psychology · 9 years of practice'});
+Object.assign(TH.fr,{about:"I help people who feel constantly on edge or can't switch off at night. Together we work on worry, panic and sleep.",help:['Anxiety','Panic','Sleep problems','Overthinking'],quals:'MPhil Clinical Psychology · 7 years of practice'});
+Object.assign(TH.ms,{about:'A warm, listening space for stress, family pressure and relationship worries. Couples are welcome too.',help:['Stress','Relationships','Family issues','Grief'],quals:'MSc Counselling Psychology · 5 years of practice'});
+Object.assign(TH.os,{about:'Psychiatrist for anxiety and mood conditions, including medication reviews when they help.',help:['Anxiety','Depression','Medication review'],quals:'FCPS Psychiatry · 3 years of practice'});
+const JE=[['Sun 6 Dec','Couldn\'t sleep again','Lay awake until 3. Kept replaying the meeting and what my manager said.'],['Thu 3 Dec','A good day at work','Finished the report early and actually took a proper lunch break.'],['Mon 30 Nov','Feeling overwhelmed','Too many things at once. Skipped dinner and felt bad about it.'],['Fri 27 Nov','Talked to Ammi','We talked for an hour. I felt lighter afterwards.'],['Tue 24 Nov','Sunday dread came early','Already anxious about the week on Saturday night.']];
+const TS=[['Sat 5 Dec','Worry before meetings','You talked about feeling tense before team meetings and tried a short breathing exercise.'],['Wed 2 Dec','Trouble switching off','You described lying awake and planning tomorrow. You agreed to try a wind-down routine.'],['Sun 29 Nov','Family pressure','You talked about expectations at home and what you would like to say to your parents.']];
+const shareSum=k=>{const o=S.ui.share[k]||{},j=Object.values(o.je||{}).filter(Boolean).length,t=Object.values(o.ts||{}).filter(Boolean).length;return[j&&`${j} journal entr${j>1?'ies':'y'}`,t&&`${t} talk summar${t>1?'ies':'y'}`].filter(Boolean)};
+const RV={
+  ak:{avg:4.8,n:37,dist:[31,4,1,1,0],list:[[5,'Nov 2026','I was nervous about my first session, but Dr. Khan made it easy to talk. I left with two small things to try, and they actually helped.'],[5,'Nov 2026','Calm, patient and never rushed. Video quality was fine and she was always on time.'],[4,'Oct 2026','Very helpful for my work stress. I wish evening slots were easier to get.'],[5,'Oct 2026','She remembered everything from our last session, which made me feel heard.'],[5,'Sep 2026','Practical advice for my sleep problems. Recommended.'],[3,'Aug 2026','Good listener, but one session was rescheduled at short notice.']]},
+  fr:{avg:4.9,n:22,dist:[20,2,0,0,0],list:[[5,'Nov 2026','Helped me understand my panic attacks. Very clear explanations.'],[5,'Oct 2026','Kind and practical. My sleep is much better now.'],[4,'Sep 2026','Good sessions, a bit pricey for me.']]},
+  ms:{avg:4.6,n:18,dist:[13,3,1,1,0],list:[[5,'Nov 2026','A really warm space to talk about family pressure.'],[4,'Oct 2026','Helpful, though a couple of sessions were rescheduled.'],[5,'Sep 2026','My husband and I both felt listened to.']]},
+  os:{avg:5,n:3,dist:[3,0,0,0,0],list:[[5,'Nov 2026','Explained my medication options clearly and without judgement.'],[5,'Nov 2026','Thorough and kind.']]}
+};
+const STARS=(v,sz=16)=>[1,2,3,4,5].map(i=>{const f=Math.max(0,Math.min(1,v-i+1));return`<svg class="ic" width="${sz}" height="${sz}" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="sg${i}${Math.round(f*100)}"><stop offset="${f*100}%" stop-color="#e2a25f"/><stop offset="${f*100}%" stop-color="#e3ddd4"/></linearGradient></defs><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z" fill="url(#sg${i}${Math.round(f*100)})"/></svg>`}).join('');
+const HRS={ak:[10,11,13,15,17,18,19],fr:[9,12,14,18,20],ms:[10,12,16,18],os:[11,15,19]};
+const BUSY=new Set([at(1,11),at(1,15),at(2,13),at(3,15),at(4,10),at(4,18),at(5,13),at(8,11),at(9,17)]);
+const busy=(k,t)=>{if(k==='ak')return BUSY.has(t);const d=new Date(t);return (d.getDate()*7+d.getHours()*3+k.charCodeAt(0))%4===0};
+const ACTIVE=['requested','offered','accepted','confirmed'];
+
+let S,lastPk='',lastDk='',payTimer=null;
+const byId=id=>S.bk.find(b=>b.id===+id);
+const cn=b=>b.who==='me'?'Sara M.':b.who;
+const cfirst=b=>cn(b).split(' ')[0];
+const tn=b=>TH[b.th].short;
+const log=(who,text,rule)=>S.log.unshift({t:S.now,who,text,rule});
+const cN=(text,id)=>{S.ui.toast={text,id};if(S.pane==='ther')S.dot.client=1};
+const tN=text=>{S.dui.toast=text;if(S.pane==='client')S.dot.ther=1};
+
+/* ---------- policy rules ---------- */
+const payByFor=(a,s)=>Math.min(Math.max(Math.min(a+12*H,s-H),a+30*M),s);
+const graceFor=(p,s)=>{const d=s-p;if(d>D)return null;if(d>2*H)return p+H;return Math.min(p+15*M,s)};
+const tw=d=>d>3*D?.25:d>=D?.5:1;
+function pctAt(b,t){const h=b.start-t;let p=h>D?100:h>2*H?50:0,why=h>D?'more than 24 hrs before':h>2*H?'between 24 and 2 hrs before':'under 2 hrs before';
+  if(b.grace&&t<b.grace&&p<100){p=100;why='within your short-notice window after paying'}
+  const lk=b.rq&&b.rq.by==='cl'?b.rq.p:(b.win&&t<b.win.until?b.win.p:null);
+  if(lk!=null&&lk>p){p=lk;why='the rate locked when you asked to reschedule'}
+  return{p,why}}
+function segs(b){const s=b.start,c=[b.grace,s-D,s-2*H,b.win&&b.win.until].filter(x=>x&&x>S.now&&x<s);const pts=[S.now,...[...new Set(c)].sort((x,y)=>x-y),s],out=[];
+  for(let i=0;i<pts.length-1;i++){const p=pctAt(b,pts[i]).p,l=out[out.length-1];if(l&&l.p===p)l.end=pts[i+1];else out.push({from:pts[i],end:pts[i+1],p})}return out}
+function relOf(k){if(k!=='ak')return TH[k].rel;return{n:S.rel.n,b:S.rel.items.filter(i=>!(i.sv&&S.now>=i.sv)).reduce((a,i)=>a+i.w,0)}}
+const SUSD=[30,90,365],susLbl=n=>n>=4?'permanently':['1 month','3 months','1 year'][n-1],susUntil=()=>S.rel.sus===Infinity?'':fD(S.rel.sus);
+function band(r){if(r.n<10)return{k:'n',s:null};const s=Math.round((r.n-r.b)/r.n*1000)/10;return{k:s>=98?'g':s>=95?'a':(s<90&&r.b>=3)?'x':'r',s}}
+const scoreAfter=w=>{const r=relOf('ak');return band({n:r.n,b:r.b+w})};
+const susp=()=>!!S.rel.sus&&S.now<S.rel.sus;
+function hit(b,w,what){if(b.th!=='ak'||!w)return;S.rel.items.unshift({at:S.now,what,w,who:cn(b)});chkRel()}
+function chkRel(){const r=relOf('ak'),bd=band(r);if(bd.k==='x'&&!susp()){const n=(S.rel.susN||0)+1;S.rel.susN=n;S.rel.sus=n>=4?Infinity:S.now+SUSD[n-1]*D;S.rel.items.forEach(i=>{if(!i.sv)i.sv=S.rel.sus});
+  log('sys',`Dr. Khan's score is ${bd.s}% with ${nb(r.b)}. ${n>=4?'Fourth suspension: the account is closed to new bookings permanently.':`Suspension ${n} of 4: no new bookings for ${susLbl(n)}, until ${fD(S.rel.sus)}.`} Booked sessions still go ahead.`,`Policy §8: under 90% with 3 or more broken sessions; 1 month, then 3 months, then 1 year, then permanent; tied to the CNIC`)}}
+function holds(b){const a=[];if(ACTIVE.includes(b.st)&&b.st!=='offered')a.push(b.start);if(b.st==='offered')a.push(...b.offer.slots);if(b.rq){if(b.rq.to)a.push(b.rq.to);if(b.rq.slots)a.push(...b.rq.slots)}return a}
+function slotState(k,t,ex){if(t<=S.now)return'past';if(k==='ak'&&new Date(t).getDay()===0)return'off';if(busy(k,t))return'taken';for(const b of S.bk){if(b===ex||b.th!==k)continue;if(holds(b).includes(t))return'taken'}return'open'}
+const daySlots=(k,day)=>HRS[k].map(h=>{const d=new Date(day);d.setHours(h,0,0,0);return d.getTime()});
+function nextOpen(k,from){for(let i=0;i<10;i++){const day=addD(sod(from||S.now),i);for(const t of daySlots(k,day))if(slotState(k,t)==='open')return t}return null}
+
+/* ---------- engine ---------- */
+function add(o){const b=Object.assign({id:S.nid++,th:'ak',mode:'online',created:S.now,uRes:false,tRes:false,rq:null,win:null,end:null,note:'',tag:''},o);b.fee=TH[b.th].fee;
+  if(b.st==='requested'&&!b.replyBy)b.replyBy=Math.min(b.created+D,b.start);
+  if(b.st==='accepted'&&!b.payBy)b.payBy=payByFor(b.acceptedAt,b.start);
+  if(b.st==='confirmed'&&b.grace===undefined)b.grace=b.paidAt?graceFor(b.paidAt,b.start):null;
+  S.bk.push(b);return b}
+const E={
+  request(k,t,note,mode){const b=add({who:'me',tag:'New client',th:k,mode:mode||'online',start:t,note,created:S.now,st:'requested'});
+    log('cl',`Sara sent ${TH[k].short} a request for ${fDT(t)}. ${TH[k].short} has until ${fDT(b.replyBy)} to answer.`,'Policy §1: nothing is paid yet; 24 hrs to answer, or before the session if sooner');
+    if(k==='ak')tN(`New request from Sara M. for ${fDT(t)}`);return b},
+  accept(b,t){if(t)b.start=t;b.st='accepted';b.acceptedAt=S.now;b.payBy=payByFor(S.now,b.start);b.offer=null;
+    log(t?'cl':'th',t?`${cn(b)} picked ${fDT(b.start)} from the suggested times. Payment is due by ${fDT(b.payBy)}.`:`${tn(b)} accepted ${cn(b)}'s request for ${fDT(b.start)}. Payment is due by ${fDT(b.payBy)}.`,'Policy §1: 12 hrs to pay, or until 1 hr before the session; at least 30 min, never past the start');
+    if(b.who==='me'&&!t)cN(`${tn(b)} accepted your request. Pay by ${fDT(b.payBy)} to confirm.`,b.id);
+    if(b.who!=='me'&&t&&b.th==='ak')tN(`${cn(b)} picked ${fDT(b.start)}. Waiting for payment.`)},
+  pay(b){b.st='confirmed';b.paidAt=S.now;b.grace=graceFor(S.now,b.start);if(b.th==='ak')S.rel.n++;
+    log('cl',`${cn(b)} paid ${rs(b.fee)}. ${fDT(b.start)} is booked.${b.grace?` Full-refund window until ${fDT(b.grace)} because the session is close.`:''}`,b.grace?'Policy §4: grace period for short-notice bookings':'Policy §1: cancellation and reschedule rules apply from now');
+    if(b.th==='ak')tN(`${cn(b)} paid. ${fDT(b.start)} is booked.`)},
+  close(b,why,who,text,rule){b.st='closed';b.end={why,at:S.now};b.offer=null;log(who,text,rule)},
+  cancelCl(b){const {p,why}=pctAt(b,S.now),ref=b.fee*p/100;b.st='cancelled';b.end={by:'cl',at:S.now,refund:ref,keep:b.fee-ref,p,why};b.rq=null;b.win=null;
+    log('cl',`${cn(b)} cancelled ${fDT(b.start)}, ${why}. Refund ${rs(ref)} (${p}%); ${rs(b.fee-ref)} goes to ${tn(b)}.`,'Policy §4: user cancels a booked session');
+    if(b.th==='ak')tN(`${cn(b)} cancelled ${fDT(b.start)}. You receive ${rs(b.fee-ref)}.`)},
+  cancelTh(b,kind,msg){const w=kind==='noshow'?2:kind==='declined'?b.rq.w:tw(b.start-S.now);const at0=S.now;
+    b.st='cancelled';b.end={by:'th',kind,at:at0,refund:b.fee,w,msg};b.rq=null;b.win=null;
+    const what=kind==='noshow'?"Didn't show up":kind==='declined'?`Reschedule declined, asked ${dur(b.start-b.askedAt)} before`:`Cancelled ${dur(b.start-at0)} before`;
+    hit(b,w,what);
+    log(kind==='declined'?'cl':kind==='noshow'?'sys':'th',kind==='declined'?`${cn(b)} declined ${tn(b)}'s new times. Full refund of ${rs(b.fee)}.`:kind==='noshow'?`${tn(b)} didn't join the session. ${cn(b)} gets a full refund of ${rs(b.fee)}.`:`${tn(b)} cancelled ${cn(b)}'s session on ${fDT(b.start)}. Full refund of ${rs(b.fee)}.`,
+      `Policy §${kind==='declined'?'6':'7'}: counts as ${nb(w)}`);
+    if(b.who==='me'&&kind!=='declined')cN(kind==='noshow'?`${tn(b)} didn't join. You'll get a full refund.`:`${tn(b)} had to cancel your session. You'll get a full refund.`,b.id)},
+  done(b){b.st='done';b.end={at:S.now};log('sys',`Session on ${fDT(b.start)} took place. ${rs(b.fee)} released to ${tn(b)}.`,'Policy §3: the advance goes to the therapist after the session')},
+  noshowCl(b){b.st='missed';b.end={at:S.now};b.rq=null;b.win=null;log('sys',`${cn(b)} didn't show up. No refund; ${rs(b.fee)} goes to ${tn(b)}.`,'Policy §4: no-show')},
+  askMove(b,t){b.rq={by:'cl',st:'open',at:S.now,to:t,replyBy:Math.min(S.now+12*H,b.start-2*H),p:pctAt(b,S.now).p};b.win=null;
+    log('cl',`${cn(b)} asked to reschedule ${fDT(b.start)} to ${fDT(t)}. ${tn(b)} has until ${fDT(b.rq.replyBy)} to answer. Refund rate locked at ${b.rq.p}%.`,'Policy §5: the booking stays until the therapist agrees');
+    if(b.th==='ak')tN(`${cn(b)} asked to reschedule a session to ${fDT(t)}.`)},
+  moveDone(b,t,by){const old=b.start;b.start=t;b.resd={by,old};if(by==='cl')b.uRes=true;else b.tRes=true;
+    if(by==='th'){const w=b.rq.wa;hit(b,w,`Rescheduled ${dur(old-b.askedAt)} before, client accepted`)}
+    const w=by==='th'?b.rq.wa:0;b.rq=null;b.win=null;b.grace=null;
+    log(by==='cl'?'th':'cl',`Session rescheduled from ${fDT(old)} to ${fDT(t)}. Payment carried over.`,by==='cl'?'Policy §5: rescheduled for free; the client\'s one reschedule is used':`Policy §6: the therapist's one reschedule is used${w?'; counts as '+nb(w)+' (asked under 24 hrs before)':'; no effect on the score'}`);
+    if(b.who==='me'&&by==='cl')cN(`${tn(b)} agreed. Your session is now ${fDT(t)}.`,b.id);
+    if(b.th==='ak'&&by==='th')tN(`${cn(b)} picked ${fDT(t)}. The session is rescheduled.`)},
+  rejectMove(b,base,timeout){const until=Math.min(base+2*H,b.start),p=b.rq.p;b.rq=null;
+    b.win=p>pctAt(b,base).p?{until,p}:null;
+    log(timeout?'sys':'th',`${timeout?`${tn(b)} didn't answer ${cn(b)}'s reschedule request in time`:`${tn(b)} couldn't reschedule ${cn(b)}'s session`}. The original time stays. ${cn(b)} can cancel at the locked ${p}% rate until ${fDT(until)}.`,'Policy §5: rejected or unanswered reschedules keep the booking; 2-hr window at the locked rate');
+    if(b.who==='me')cN(`${tn(b)} couldn't reschedule your session. It stays at ${fDT(b.start)}.`,b.id)},
+  thMove(b,slots,note){b.askedAt=S.now;const d=b.start-S.now;b.rq={by:'th',st:'offered',at:S.now,slots,note,w:tw(d),wa:d<D?.5:0};
+    log('th',`${tn(b)} asked to reschedule ${cn(b)}'s session on ${fDT(b.start)} and offered ${slots.length} new time${slots.length>1?'s':''}.`,`Policy §6: ${b.rq.wa?'½ if accepted, 1 if declined':'no effect if accepted, '+nb(b.rq.w)+' if declined'}; the client pays nothing either way`);
+    if(b.who==='me')cN(`${tn(b)} needs to reschedule your session. Pick a new time or get a full refund.`,b.id)}
+};
+function tick(){for(const b of S.bk){
+  if(b.st==='requested'){
+    if(S.now>=b.replyBy){E.close(b,'expired','sys',`${tn(b)} didn't answer ${cn(b)}'s request in time. It closed with nothing charged.`,'Policy §1: unanswered requests close');if(b.who==='me')cN(`Your request to ${tn(b)} closed without a reply. Nothing was charged.`,b.id);continue}
+    if(b.th!=='ak'&&S.now>=b.created+30*M)E.accept(b);
+  }
+  if(b.st==='offered'){b.offer.slots=b.offer.slots.filter(t=>t>S.now);
+    if(!b.offer.slots.length){E.close(b,'offerEnded','sys',`All of ${tn(b)}'s suggested times for ${cn(b)} have passed, so the request closed. Nothing charged.`,'Policy §2: slots drop off once their time passes');continue}
+    if(b.who!=='me'&&S.now>=b.offer.at+H)E.accept(b,b.offer.slots[0])}
+  if(b.st==='accepted'){
+    if(S.now>=b.payBy){E.close(b,'unpaid','sys',`${cn(b)} didn't pay by ${fDT(b.payBy)}, so ${fDT(b.start)} was released.`,'Policy §1: unpaid slots are released');if(b.who==='me')cN(`The time with ${tn(b)} was released because it wasn't paid in time.`,b.id);continue}
+    if(b.who!=='me'&&S.now>=b.acceptedAt+H)E.pay(b)}
+  if(b.st==='confirmed'){const q=b.rq;
+    if(q&&q.by==='cl'&&q.st==='open'&&S.now>=q.replyBy)E.rejectMove(b,q.replyBy,true);
+    else if(q&&q.by==='cl'&&q.st==='offered'){q.slots=q.slots.filter(t=>t>S.now);if(!q.slots.length){b.rq=null;log('sys',`The times ${tn(b)} suggested to ${cn(b)} have passed. The original booking stays.`,'Policy §2')}else if(b.who!=='me'&&S.now>=q.at+H)E.moveDone(b,q.slots[0],'cl')}
+    else if(q&&q.by==='th'){q.slots=q.slots.filter(t=>t>S.now);if(!q.slots.length||S.now>=b.start){b.rq=null;log('sys',`${cn(b)} didn't pick a new time before ${!q.slots.length?'the suggested times passed':'the session'}, so the original booking stays.`,'Policy §6: if the offer ends without a pick, the original booking stays')}else if(b.who!=='me'&&S.now>=q.at+H)E.moveDone(b,q.slots[0],'th')}
+    if(b.win&&S.now>=b.win.until)b.win=null;
+    if(S.now>=b.start+50*M)E.done(b)}
+}chkRel()}
+
+/* ---------- scenarios ---------- */
+function relPreset(k){const it=(d,what,w,who)=>({at:T0-d*D,what,w,who});
+  const g=[it(20,'Cancelled 2 days before',.5,'Imran S.'),it(41,'Rescheduled 10 hrs before, client accepted',.5,'Nadia F.')];
+  const r=[it(5,"Didn't show up",2,'Kamran B.'),it(17,'Cancelled 6 hrs before',1,'Imran S.'),it(45,'Cancelled 2 days before',.5,'Nadia F.')];
+  const P={g:{n:62,items:g},a:{n:60,items:[it(12,'Cancelled 6 hrs before',1,'Kamran B.'),...g]},r:{n:50,items:r},x:{n:40,items:[it(2,'Reschedule declined, asked 8 hrs before',1,'Fatima Z.'),...r]},n:{n:6,items:[]}};
+  return{n:P[k].n,items:P[k].items.slice(),sus:null,susN:0,preset:k}}
+function base(){S={now:T0,bk:[],log:[],nid:1,rel:relPreset('g'),pane:'client',dot:{},scen:'fresh',
+  ui:{st:[{k:'find'}],sheet:null,toast:null,pday:0,pslot:null,note:'',share:{},sort:'match',filt:'any',cday:null,cslot:null,mode:null,cm:0,explained:false,ack:false,pick:{},past:false,paying:null},
+  dui:{pg:'req',rt:'new',modal:null,toast:null}};
+  add({who:'Hina T.',tag:'New client',start:at(2,17),note:'Evenings are easier for me after work.',created:T0-2*H,st:'requested'});
+  add({who:'Usman A.',tag:'3 sessions',start:at(0,15),note:'',created:T0-40*M,st:'requested'});
+  add({who:'Ali H.',tag:'2 sessions',start:at(0,13),st:'confirmed',paidAt:T0-3*D});
+  add({who:'Bilal R.',tag:'4 sessions',start:at(1,18),st:'confirmed',paidAt:T0-2*D});
+  const z=add({who:'Zara K.',tag:'7 sessions',start:at(3,11),st:'confirmed',paidAt:T0-5*D});
+  z.rq={by:'cl',st:'open',at:T0-H,to:at(4,13),replyBy:Math.min(T0+11*H,z.start-2*H),p:100};
+  log('sys','Demo started. Sara is a first-time client; Dr. Ayesha Khan already has a few requests and sessions.','')}
+const SC={
+  fresh:['Start fresh: first booking',()=>{}],
+  requested:['Request waiting for the therapist',()=>{const b=add({who:'me',tag:'New client',start:at(2,18),note:'Evenings are easier for me after work.',created:T0-30*M,st:'requested'});S.ui.explained=true;openDetail(b)}],
+  offered:['Therapist suggested other times',()=>{const b=add({who:'me',tag:'New client',start:at(1,17),note:'',created:T0-3*H,st:'offered'});b.offer={slots:[at(2,19),at(3,18),at(5,11)],note:'Tuesday is full now. Could one of these work for you?',at:T0-H};S.ui.explained=true;openDetail(b)}],
+  accepted:['Accepted, waiting for payment',()=>{const b=add({who:'me',tag:'New client',start:at(1,17),created:T0-5*H,st:'accepted',acceptedAt:T0-H});S.ui.explained=true;openDetail(b)}],
+  short:['Booking at short notice (today)',()=>{S.ui.explained=true;S.ui.st=[{k:'find'},{k:'profile',th:'ak'},{k:'times',th:'ak'}];S.ui.cday=sod(at(0,11));S.ui.cslot=at(0,11);S.ui.mode='online';S.ui.cm=0}],
+  confirmed:['Booked session in 3 days',()=>{const b=add({who:'me',tag:'New client',start:at(3,17),created:T0-2*D,st:'confirmed',paidAt:T0-D});S.rel.n++;S.ui.explained=true;openDetail(b)}],
+  thmove:['Therapist needs to reschedule',()=>{const b=add({who:'me',tag:'New client',start:at(4,17),created:T0-3*D,st:'confirmed',paidAt:T0-2*D});S.rel.n++;S.ui.explained=true;S.now=T0-30*M;E.thMove(b,[at(5,17),at(5,19),at(8,17)],'A hospital duty came up on Friday. Could one of these work for you?');S.now=T0;S.ui.toast=null;openDetail(b)}],
+  thcancel:['Therapist cancelled',()=>{const b=add({who:'me',tag:'New client',start:at(1,17),created:T0-3*D,st:'confirmed',paidAt:T0-2*D});S.rel.n++;S.ui.explained=true;E.cancelTh(b,'cancel','I am very sorry, something came up and I have to cancel. Please book another time with me.');S.ui.toast=null;S.dui.toast=null;openDetail(b)}],
+  warning:['Therapist with a low score',()=>{S.rel=relPreset('r');S.dui.pg='rel';S.pane='ther'}]
+};
+function loadScen(k){base();S.scen=k;SC[k][1]();tick();if(k!=='warning')S.dui.toast=null}
+function openDetail(b){S.ui.st=[{k:'mine'},{k:'detail',id:b.id}]}
+
+/* ---------- client app ---------- */
+const AV=(k,s=44)=>`<span class="av" style="width:${s}px;height:${s}px;background:${TH[k].col};font-size:${Math.round(s*.34)}px">${TH[k].ini}</span>`;
+function badge(k,long){const b=band(relOf(k));if(b.k==='n')return'<span class="rel n">New · under 10 sessions</span>';return`<span class="rel ${b.k==='x'?'r':b.k}"><i></i>${b.s}% ${long?'sessions kept':'kept'}</span>`}
+const needs=b=>b.who==='me'&&(b.st==='offered'||b.st==='accepted'||(b.st==='confirmed'&&((b.rq&&(b.rq.by==='th'||b.rq.st==='offered'))||b.win)));
+const mineB=()=>S.bk.filter(b=>b.who==='me');
+function chipFor(b){const s=b.st,q=b.rq;
+  if(s==='requested')return'<span class="chip mut">Waiting for reply</span>';
+  if(s==='offered')return'<span class="chip act">Pick a time</span>';
+  if(s==='accepted')return`<span class="chip act">Pay by ${fT(b.payBy)}</span>`;
+  if(s==='confirmed'){if(q&&q.by==='th')return'<span class="chip act">New time needed</span>';if(q&&q.st==='offered')return'<span class="chip act">Pick a time</span>';if(q)return'<span class="chip new">Reschedule requested</span>';if(b.win)return'<span class="chip act">Decide by '+fT(b.win.until)+'</span>';return S.now>=b.start?'<span class="chip ok">In session</span>':b.resd?'<span class="chip ok">Rescheduled</span>':'<span class="chip ok">Booked</span>'}
+  if(s==='done')return'<span class="chip mut">Completed</span>';if(s==='missed')return'<span class="chip mut">Missed</span>';
+  if(s==='cancelled')return b.end.by==='cl'?'<span class="chip mut">You cancelled</span>':'<span class="chip dg">Cancelled by therapist</span>';
+  return`<span class="chip mut">${{declined:'Not accepted',expired:'No reply',withdrawn:'Withdrawn',unpaid:'Not paid in time',noneFit:'Times declined',offerEnded:'Offer ended',thWithdrew:'Offer withdrawn'}[b.end.why]||'Closed'}</span>`}
+const STG=n=>`<ol class="stg" aria-label="Booking progress">${['Requested','Accepted','Booked'].map((t,i)=>`<li class="${i<n?'dn':i===n?'on':''}"${i===n?' aria-current="step"':''}><i>${i<n?I('check',14):i+1}</i><span>${t}</span></li>`).join('')}</ol>`;
+const hero=(tone,ic,h,p,extra='')=>`<div class="hero ${tone}"><div class="hh">${I(ic,22)}<span>${h}</span></div>${p?`<p>${p}</p>`:''}${extra}</div>`;
+const bub=(k,t)=>t?`<div class="bub">${AV(k,32)}<p>"${esc(t)}"</p></div>`:'';
+const opts=(b,slots,sub)=>`<div class="opts" role="radiogroup">${slots.map(t=>{const on=S.ui.pick[b.id]===t;return`<button class="opt${on?' on':''}" role="radio" aria-checked="${on}" data-a="pick" data-x="${b.id}:${t}"><span class="rd"></span><span class="f1"><strong>${Cap(fDT(t))}</strong><small>${sub(t)}</small></span></button>`}).join('')}</div>`;
+const slotSub=b=>t=>{const d=new Date(t).getHours();return(d<12?'Morning':d<17?'Afternoon':'Evening')+' · 50 min video'};
+function refundTL(b){return`<ul class="tl">${segs(b).map((g,i)=>{const c=g.p===100?'g':g.p===50?'a':'r';return`<li class="${c}${i===0?' now':''}"><i></i><span class="f1"><strong>${g.end===b.start?'Until the session starts':'Until '+fDT(g.end)}</strong><small>${g.p===100?'Full refund · '+rs(b.fee):g.p===50?'50% back · '+rs(b.fee/2):'No refund'}</small></span>${i===0?'<span class="nowt">Now</span>':''}</li>`}).join('')}</ul>`}
+const SEG=on=>{const n=mineB().filter(needs).length;return`<div class="segs" role="tablist"><button role="tab" aria-selected="${on==='find'}" class="${on==='find'?'on':''}" data-a="tab" data-x="find">Find a therapist</button><button role="tab" aria-selected="${on==='mine'}" class="${on==='mine'?'on':''}" data-a="tab" data-x="mine">My sessions${n?`<b>${n}</b>`:''}</button></div>`};
+function monthCal(k,ex,dK,sK,mK,dA,sA,mA){const m=S.ui[mK]||0,n0=new Date(S.now),fd=new Date(n0.getFullYear(),n0.getMonth()+m,1),nd=new Date(fd.getFullYear(),fd.getMonth()+1,0).getDate(),lead=(fd.getDay()+6)%7,lim=addD(sod(S.now),42);
+  const okT=t=>slotState(k,t,ex)==='open'&&(!ex||t!==ex.start);
+  const cells=[...Array(lead)].map(()=>'<span></span>');
+  for(let d=1;d<=nd;d++){const day=new Date(fd.getFullYear(),fd.getMonth(),d).getTime(),ok=day>=sod(S.now)&&day<=lim&&daySlots(k,day).some(okT),sel=S.ui[dK]===day,cur=ex&&sod(ex.start)===day;
+    cells.push(`<button class="cdd${sel?' on':''}${ok?' av':''}${day===sod(S.now)?' td':''}${cur?' cur':''}" ${ok?'':'disabled'} data-a="${dA}" data-x="${day}" aria-pressed="${sel}" aria-label="${fD(day)}${cur?', your current session':''}${ok?', has open times':', no open times'}">${d}</button>`)}
+  const day=S.ui[dK];let sl='';
+  if(day){const ts=daySlots(k,day).map(x=>({x,s:slotState(k,x,ex)})).filter(o=>o.s!=='past'&&o.s!=='off'&&(!ex||o.x!==ex.start));const dl=fDT(day).split(',')[0];
+    sl=`<h2 class="h2">${Cap(dl)}${dl==='today'||dl==='tomorrow'?' · '+fD(day):''}</h2>${ts.length?`<div class="slots">${ts.map(o=>`<button class="${S.ui[sK]===o.x?'on':''}" ${o.s!=='open'?'disabled':''} data-a="${sA}" data-x="${o.x}" aria-pressed="${S.ui[sK]===o.x}">${fT(o.x)}</button>`).join('')}</div>`:'<p class="p sm">No times left on this day.</p>'}`}
+  return`<div class="calh"><button class="ib" data-a="${mA}" data-x="${m-1}" ${m<=0?'disabled':''} aria-label="Previous month">${I('back',20)}</button><strong>${MF[fd.getMonth()]} ${fd.getFullYear()}</strong><button class="ib" data-a="${mA}" data-x="${m+1}" ${m>=1?'disabled':''} aria-label="Next month">${I('chev',20)}</button></div>
+  <div class="cal">${['M','T','W','T','F','S','S'].map(x=>`<span class="cw">${x}</span>`).join('')}${cells.join('')}</div><p class="calk"><i></i>Days with open times${ex?'<b class="curk"></b>Your current day':''}</p>${sl}`}
+function picker(k,ex,selKey,dayKey,act,dayAct){const days=[...Array(7)].map((_,i)=>addD(sod(S.now),i));const di=S.ui[dayKey]||0;const day=days[di];
+  const st=daySlots(k,day).map(t=>({t,s:slotState(k,t,ex)})).filter(o=>o.s!=='past'&&o.s!=='off'&&(!ex||o.t!==ex.start));
+  return`<div class="wk">${days.map((d,i)=>{const any=daySlots(k,d).some(t=>slotState(k,t,ex)==='open'&&(!ex||t!==ex.start));const dt=new Date(d);return`<button class="${i===di?'on':''}${any?'':' none'}" data-a="${dayAct}" data-x="${i}" aria-pressed="${i===di}" aria-label="${fD(d)}${any?'':', no open times'}"><small>${i===0?'Today':DN[dt.getDay()]}</small><strong>${dt.getDate()}</strong></button>`}).join('')}</div>
+  ${st.length?`<div class="slots">${st.map(o=>`<button class="${S.ui[selKey]===o.t?'on':''}" ${o.s!=='open'?'disabled aria-label="'+fT(o.t)+', taken"':''} data-a="${act}" data-x="${o.t}" aria-pressed="${S.ui[selKey]===o.t}">${fT(o.t)}</button>`).join('')}</div>`:`<p class="p sm">No times left on this day. Try another day.</p>`}`}
+
+const SHC={g:'#3a7f5b',a:'#b86e1c',r:'#b5473a',x:'#b5473a',n:'#8a959e'};
+function shieldSVG(k,s){const bd=band(relOf(k)),n=bd.k==='n',txt=n?'New':Math.floor(bd.s),c=SHC[bd.k];
+  return`<svg class="ic" width="${s}" height="${Math.round(s*1.05)}" viewBox="0 0 40 42" aria-hidden="true"><rect x="3" y="6" width="34" height="34" rx="7" fill="#fff" stroke="${c}" stroke-width="2.5"/><path d="M3 13a7 7 0 0 1 7-7h20a7 7 0 0 1 7 7v3H3z" fill="${c}"/><rect x="11" y="2" width="4" height="9" rx="2" fill="${c}" stroke="#fff" stroke-width="1.2"/><rect x="25" y="2" width="4" height="9" rx="2" fill="${c}" stroke="#fff" stroke-width="1.2"/><text x="20" y="${n?33:34.5}" text-anchor="middle" font-family="Nunito,sans-serif" font-weight="900" font-size="${n?11:16}" fill="${c}">${txt}</text></svg>`}
+const KEPT=k=>{const bd=band(relOf(k)),r=relOf(k);return`<button class="card rvc kp2" data-a="sheet" data-x="rel:${k}" aria-label="${bd.k==='n'?'New therapist':bd.s+'% of sessions kept'}. Tap for details">${shieldSVG(k,40)}<span class="f1"><strong>${bd.k==='n'?'New on EmpathOS':'Keeps '+Math.floor(bd.s)+'% of sessions'}</strong><small>${bd.k==='n'?'Shows after 10 sessions':'Booked sessions that went ahead, last 90 days'}</small></span>${I('chev',18)}</button>`};
+const SH=(k,s=40)=>{const bd=band(relOf(k));return`<button class="shd" data-a="sheet" data-x="rel:${k}" aria-label="${bd.k==='n'?'New therapist':bd.s+'% of sessions kept'}. Tap for details">${shieldSVG(k,s)}</button>`};
+const stat=(tone,ic,h,p,extra='')=>`<div class="hero ${tone}"><div class="hh">${I(ic,22)}<span>${h}</span></div>${p?`<p>${p}</p>`:''}${extra}</div>`;
+const whenC=b=>`<button class="card when tap" data-a="sheet" data-x="thinfo:${b.id}" aria-label="About ${TH[b.th].name}">${AV(b.th,48)}<span class="f1"><strong>${Cap(fDT(b.start))}</strong><small>${TH[b.th].name} · Video session</small></span>${I('chev',18)}</button>`;
+
+const SCR={
+  find(){const so=S.ui.sort,fl=S.ui.filt;const SORTS={match:'Best match',price:'Lowest fee',score:'Most sessions kept',soon:'Soonest available'};
+    const sc=k=>{const b=band(relOf(k));return b.s==null?0:b.s};
+    const key={match:()=>0,price:k=>TH[k].fee,score:k=>-sc(k),soon:k=>nextOpen(k)||9e15};
+    const fg=S.ui.fg,fla=S.ui.fl;
+    const ks=Object.keys(TH).filter(k=>(!fg||TH[k].g===fg)&&(!fla||TH[k].lang.split(', ').includes(fla))).sort((a,b)=>key[so](a)-key[so](b));
+    const sub=k=>TH[k].spec;
+    const list=ks.map(k=>{const t=TH[k],sp=k==='ak'&&susp(),n=nextOpen(k);
+      return`<button class="gt" data-a="go" data-x="profile:${k}" aria-label="${t.name}, rated ${RV[k].avg.toFixed(1)} from ${RV[k].n} reviews, ${rs(t.fee)}"><span class="gph" style="background:${t.col}">${t.ini}<span class="grt"><svg width="12" height="12" viewBox="0 0 24 23" aria-hidden="true"><path d="M12 .9l3.2 6.7 7.4 1-5.4 5.1 1.4 7.3L12 17.4l-6.6 3.6 1.4-7.3L1.4 8.6l7.4-1z" fill="#e3a23a"/></svg>${RV[k].avg.toFixed(1)}</span></span><strong class="gnm">${t.name}</strong><small class="gsp">${t.help.slice(0,2).join(' · ')}</small><b class="gfe">${rs(t.fee)}</b>${sp?'<span class="nxt off">Not taking bookings</span>':`<span class="nxt">${I('clock',13)}${n?Cap(fDT(n)):'No open times soon'}</span>`}</button>`}).join('');
+    const fc=(key,lbl,val)=>`<button class="fch${val?' on':''}" data-a="sheet" data-x="${key}" aria-haspopup="dialog">${val||lbl}${I('chevd',14)}</button>`;
+    return{title:'Therapists',nav:'ther',body:`${SEG('find')}<div class="srch">${I('search',18)}<span>Search by name or concern</span></div>
+      <div class="fchs">${fc('fgen','Gender',fg?{f:'Female',m:'Male'}[fg]:'')}${fc('flang','Language',fla||'')}${fg||fla?`<button class="fclr" data-a="fClr">Clear</button>`:''}</div>
+      <div class="frow"><span class="mu" style="font-weight:700">${ks.length} therapist${ks.length===1?'':'s'}</span><button class="sortb" data-a="sheet" data-x="sort">${I('sort',16)}${SORTS[so]}</button></div>${list?`<div class="gg">${list}</div>`:`<div class="empty"><p class="p">No therapists match these filters.</p><button class="btn sec" data-a="fClr">Clear filters</button></div>`}`}},
+  profile(st){const k=st.th,t=TH[k],sp=k==='ak'&&susp(),nx=nextOpen(k);
+    const [deg,yrs]=t.quals.split(' · ');
+    const body=`<div class="prf ph2">${AV(k,76)}<div class="f1"><h1 class="h1">${t.name}</h1><small>${t.role}</small><span class="pq">${I('grad',15)}${deg}</span><span class="pq">${I('brief',15)}${Cap(yrs)}</span></div></div>
+      <div style="margin-top:6px">${KEPT(k)}</div>
+      <section class="psec"><h2 class="h2">About</h2><p class="p">${t.about}</p></section>
+      <section class="psec"><h2 class="h2">Session details</h2><div class="card sdt"><div>${I('clock',22)}<strong>Length</strong><small>50 minutes</small></div><div>${I('wallet',22)}<strong>Fee</strong><small>${rs(t.fee)}</small></div><div>${I('video',22)}<strong>Type</strong><small>Video call</small></div></div></section>
+      <section class="psec"><h2 class="h2">Can help you with</h2><div class="chips wr">${t.help.map(h=>`<span class="chip">${h}</span>`).join('')}</div></section>
+      <section class="psec"><h2 class="h2">Languages</h2><p class="p">${t.lang}</p><p class="ver">${I('check',16)}Qualifications verified by EmpathOS</p></section>
+      <section class="psec"><h2 class="h2">Reviews</h2><button class="card rvc" data-a="sheet" data-x="reviews:${k}" aria-label="${RV[k].avg} out of 5 from ${RV[k].n} reviews. See all reviews"><strong class="rvn">${RV[k].avg.toFixed(1)}</strong><span class="f1"><span class="stars">${STARS(RV[k].avg,18)}</span><small>${RV[k].n} reviews from clients</small></span><span class="lnk" style="padding:0">See all${I('chev',16)}</span></button></section>`;
+    const foot=sp?`<button class="btn pri" disabled>Not taking bookings</button><p class="hint">${S.rel.sus===Infinity?'No longer on EmpathOS':'Back on '+fD(S.rel.sus)}</p>`:`<button class="btn pri" data-a="go" data-x="times:${k}">${I('cal',18)}See available times</button><p class="hint">${nx?'Earliest available: '+fDT(nx).replace(', ',' at '):'No open times soon'}</p>`;
+    return{title:'',back:1,nav:'ther',body,foot}},
+  times(st){const k=st.th,t=TH[k],m=S.ui.cm||0,n0=new Date(S.now),fd=new Date(n0.getFullYear(),n0.getMonth()+m,1),nd=new Date(fd.getFullYear(),fd.getMonth()+1,0).getDate(),lead=(fd.getDay()+6)%7,lim=addD(sod(S.now),42);
+    const cells=[...Array(lead)].map(()=>'<span></span>');
+    for(let d=1;d<=nd;d++){const day=new Date(fd.getFullYear(),fd.getMonth(),d).getTime(),ok=day>=sod(S.now)&&day<=lim&&daySlots(k,day).some(x=>slotState(k,x)==='open'),sel=S.ui.cday===day;
+      cells.push(`<button class="cdd${sel?' on':''}${ok?' av':''}${day===sod(S.now)?' td':''}" ${ok?'':'disabled'} data-a="cday" data-x="${day}" aria-pressed="${sel}" aria-label="${fD(day)}${ok?', has open times':', no open times'}">${d}</button>`)}
+    const day=S.ui.cday;let sl='',md='';
+    if(day){const ts=daySlots(k,day).map(x=>({x,s:slotState(k,x)})).filter(o=>o.s!=='past'&&o.s!=='off');const dl=fDT(day).split(',')[0];
+      sl=`<h2 class="h2">${Cap(dl)}${dl==='today'||dl==='tomorrow'?' · '+fD(day):''}</h2>${ts.length?`<div class="slots">${ts.map(o=>`<button class="${S.ui.cslot===o.x?'on':''}" ${o.s!=='open'?'disabled':''} data-a="cslot" data-x="${o.x}" aria-pressed="${S.ui.cslot===o.x}">${fT(o.x)}</button>`).join('')}</div>`:'<p class="p sm">No times left on this day.</p>'}`}
+    if(S.ui.cslot)md=S.ui.noteOpen||S.ui.note?`<textarea class="ta" data-i="note" maxlength="200" placeholder="Anything ${t.short} should know (optional)">${esc(S.ui.note)}</textarea>`:`<button class="lnk" data-a="noteOpen">${I('msg',16)}Add a note (optional)</button>`;
+    const foot=S.ui.cslot?`<button class="btn pri" data-a="request" data-x="${k}">Request ${fDT(S.ui.cslot)}</button><p class="hint">50 min video · nothing to pay until ${t.short} accepts</p>`:`<button class="btn pri" disabled>${!day?'Pick a date':'Pick a time'}</button>`;
+    return{title:'Available times',back:1,body:`<div class="calh"><button class="ib" data-a="cm" data-x="${m-1}" ${m<=0?'disabled':''} aria-label="Previous month">${I('back',20)}</button><strong>${MF[fd.getMonth()]} ${fd.getFullYear()}</strong><button class="ib" data-a="cm" data-x="${m+1}" ${m>=1?'disabled':''} aria-label="Next month">${I('chev',20)}</button></div>
+      <div class="cal">${['M','T','W','T','F','S','S'].map(x=>`<span class="cw">${x}</span>`).join('')}${cells.join('')}</div><p class="calk"><i></i>Days with open times</p>${sl}${md}`,foot}},
+  share(st){const k=st.th,t=TH[k],o=S.ui.share[k]||{};const nj=Object.values(o.je||{}).filter(Boolean).length,nt=Object.values(o.ts||{}).filter(Boolean).length;
+    const row=(to,ic,a,n,emp)=>`<button class="lrow" data-a="go" data-x="${to}:${k}"><span class="lri">${I(ic,20)}</span><span class="f1"><strong>${a}</strong><small>${n?n+' selected':emp}</small></span>${n?`<span class="cnt">${n}</span>`:''}${I('chev',18)}</button>`;
+    return{title:'What you share',back:1,body:`<p class="meta">${t.short} only sees what you pick here. You can change it any time, even after the session.</p>
+      <div class="card lst" style="padding:0">${row('pickJ','book','Journal entries',nj,'Choose from your journal')}${row('pickT','mic','Talk summaries',nt,'Choose from your talks with the companion')}</div>
+      <div class="note">${I('lock',20)}<span>Nothing is shared until you pick it.</span></div>`}},
+  pickJ(st){const k=st.th,t=TH[k],o=S.ui.share[k]||{},sel=o.je||{},n=Object.values(sel).filter(Boolean).length;
+    return{title:'Journal',back:1,body:`<p class="meta">Tap the entries you want ${t.short} to read.</p>
+      <div class="pkl">${JE.map(([d,h,x],i)=>{const on=!!sel[i];return`<button class="card pk${on?' on':''}" role="checkbox" aria-checked="${on}" data-a="pickT1" data-x="${k}:je:${i}"><span class="f1"><small class="mu">${d}</small><strong>${esc(h)}</strong><span class="pkx">${esc(x)}</span></span><span class="cb${on?' on':''}">${on?I('check',16):''}</span></button>`}).join('')}</div>`,
+      foot:`<button class="btn pri" data-a="pickDone" data-x="${k}:je">${n?`Share ${n} entr${n>1?'ies':'y'} with ${t.short}`:'Done, share none'}</button>`}},
+  pickT(st){const k=st.th,t=TH[k],o=S.ui.share[k]||{},sel=o.ts||{},n=Object.values(sel).filter(Boolean).length;
+    return{title:'Talk summaries',back:1,body:`<p class="meta">Each summary is a short recap of one talk with the companion. Tap the ones you want ${t.short} to read.</p>
+      <div class="pkl">${TS.map(([d,h,x],i)=>{const on=!!sel[i];return`<button class="card pk${on?' on':''}" role="checkbox" aria-checked="${on}" data-a="pickT1" data-x="${k}:ts:${i}"><span class="f1"><small class="mu">${d}</small><strong>${esc(h)}</strong><span class="pkx">${esc(x)}</span></span><span class="cb${on?' on':''}">${on?I('check',16):''}</span></button>`}).join('')}</div>`,
+      foot:`<button class="btn pri" data-a="pickDone" data-x="${k}:ts">${n?`Share ${n} summar${n>1?'ies':'y'} with ${t.short}`:'Done, share none'}</button>`}},
+  mine(){const all=mineB(),up=all.filter(b=>ACTIVE.includes(b.st)).sort((a,b)=>(needs(b)-needs(a))||a.start-b.start),past=all.filter(b=>!ACTIVE.includes(b.st)).sort((a,b)=>b.start-a.start);const L=S.ui.past?past:up;
+    const rows=L.map(b=>`<button class="bk${needs(b)?' act':''}" data-a="go" data-x="detail:${b.id}">${AV(b.th,44)}<span class="f1"><strong>${TH[b.th].short}</strong><small>${Cap(fDT(b.start))}</small></span>${chipFor(b)}</button>`).join('');
+    return{title:'Therapists',nav:'ther',body:`${SEG('mine')}<div class="tog"><button class="${S.ui.past?'':'on'}" data-a="past" data-x="0">Upcoming</button><button class="${S.ui.past?'on':''}" data-a="past" data-x="1">Past</button></div>${rows||`<div class="empty">${I('cal',40)}<strong>${S.ui.past?'Nothing here yet':'No upcoming sessions'}</strong>${S.ui.past?'':`<button class="btn sec" data-a="tab" data-x="find">Find a therapist</button>`}</div>`}`}},
+  explain(){const ok=S.ui.ack;return{title:'',back:1,body:`<h1 class="h1">How booking works</h1>
+    <ol class="how"><li><b>1</b><div><strong>You send a request</strong><small>Nothing to pay yet</small></div></li><li><b>2</b><div><strong>Your therapist accepts</strong><small>Or suggests another time</small></div></li><li><b>3</b><div><strong>You pay to confirm</strong><small>Pay in the app. Then the session is yours.</small></div></li></ol>
+    <div class="note">${I('info',20)}<span>If you ever need to cancel or reschedule a session, we'll show you exactly what happens before you decide.</span></div>`,
+    foot:`<button class="ck" role="checkbox" aria-checked="${ok}" data-a="ack"><span class="cb${ok?' on':''}">${ok?I('check',16):''}</span>I understand</button><button class="btn pri" data-a="explainGo" ${ok?'':'disabled'}>Send request</button>`}},
+  detail(st){const b=byId(st.id),nm=TH[b.th].short;let body='',foot='';
+    if(b.st==='requested'){
+      body=`${STG(0)}${whenC(b)}${stat('wait','clock',`Waiting for ${nm}`,`Reply by ${fDT(b.replyBy)}`)}`;
+      foot=`<button class="btn gh" data-a="sheet" data-x="withdraw:${b.id}">Withdraw request</button>`}
+    else if(b.st==='offered'){const sel=S.ui.pick[b.id];
+      body=`${STG(1)}${stat('act','cal',`${nm} suggested other times`,'')}${bub(b.th,b.offer.note)}${opts(b,b.offer.slots,slotSub(b))}`;
+      foot=`<button class="btn pri" data-a="pickGo" data-x="${b.id}" ${sel?'':'disabled'}>${sel?'Choose '+fDT(sel):'Pick a time'}</button><button class="btn gh" data-a="sheet" data-x="noneFit:${b.id}">None of these work</button>`}
+    else if(b.st==='accepted'){
+      body=`${STG(2)}${whenC(b)}${stat('good','check',`${nm} accepted your request`,`Pay by ${fDT(b.payBy)} to lock in your session.`,`<span class="cd">${I('clock',16)}${dur(b.payBy-S.now)} left</span>`)}`;
+      foot=`<button class="btn pri" data-a="go" data-x="pay:${b.id}">Pay ${rs(b.fee)}</button>`}
+    else if(b.st==='confirmed'){const q=b.rq,live=S.now>=b.start-10*M&&S.now<b.start+50*M,started=S.now>=b.start;let top='';
+      if(q&&q.by==='th'){const sel=S.ui.pick[b.id];
+        top=stat('act','refresh',`${nm} needs to reschedule this session`,'Pick a new time, or get a full refund.')+bub(b.th,q.note)+opts(b,q.slots,slotSub(b));
+        foot=`<button class="btn pri" data-a="pickGo" data-x="${b.id}" ${sel?'':'disabled'}>${sel?'Reschedule to '+fDT(sel):'Pick a new time'}</button><button class="btn gh" data-a="sheet" data-x="noneFit:${b.id}">None work, refund me</button>`}
+      else if(q&&q.st==='offered'){const sel=S.ui.pick[b.id];
+        top=stat('act','refresh',`${nm} can't do ${fDT(q.to)}`,'How about one of these?')+bub(b.th,q.note)+opts(b,q.slots,slotSub(b));
+        foot=`<button class="btn pri" data-a="pickGo" data-x="${b.id}" ${sel?'':'disabled'}>${sel?'Reschedule to '+fDT(sel):'Pick a time'}</button><button class="btn gh" data-a="keepOrig" data-x="${b.id}">Keep my original time</button>`}
+      else if(q)top=stat('wait','refresh',`Reschedule to ${fDT(q.to)} requested`,`${nm} replies by ${fDT(q.replyBy)}. Until then, your current time stays.`,`<button class="lnk" data-a="wdMove" data-x="${b.id}">Withdraw request</button>`);
+      else if(b.win)top=stat('warm','info',`${nm} couldn't reschedule it`,'Your session stays as booked.',`<button class="lnk" data-a="sheet" data-x="cancel:${b.id}">Cancel instead (${b.win.p===100?'full refund':b.win.p+'% back'} until ${fT(b.win.until)})</button>`);
+      else if(b.resd&&!started)top=stat('ok','refresh','Reschedule accepted',`${b.resd.by==='cl'?nm+' accepted your new time':'You picked this new time'}. In ${dur(b.start-S.now)}.`,`<p class="was">Was ${fDT(b.resd.old)}</p>`);
+      else top=stat('ok',started?'video':'check',started?'Your session is on now':'You\'re booked',started?'':`In ${dur(b.start-S.now)}`);
+      const canMove=!b.uRes&&!q&&b.start-S.now>2*H;
+      const shl=shareSum(b.th);      const shr=`<button class="card lrow shr" data-a="go" data-x="share:${b.th}"><span class="lri">${I('lock',20)}</span><span class="f1"><strong>What you share with ${nm}</strong><small>${shl.length?shl.join(', '):'Nothing shared yet'}</small></span>${I('chev',18)}</button>`;
+      body=`${whenC(b)}${top}${q&&q.by==='th'?'':shr}${q||started?'':`<div class="acts"><button class="btn sec" ${canMove?`data-a="go" data-x="resched:${b.id}"`:`data-a="sheet" data-x="noMove:${b.id}"`}>${I('refresh',18)}Reschedule</button><button class="btn sec" data-a="sheet" data-x="cancel:${b.id}">${I('x',18)}Cancel</button></div>`}`;
+      if(!foot)foot=`<button class="btn pri" data-a="join" ${live?'':'disabled'}>${I('video',18)}Join call</button>${live?'':`<p class="hint">Opens at ${fT(b.start-10*M)}</p>`}`}
+    else if(b.st==='cancelled'&&b.end.by==='cl'){const e=b.end;
+      body=`${whenC(b)}${stat('mut','x','You cancelled',e.refund?`${rs(e.refund)} refund on its way. It reaches your Easypaisa within 5 working days.`:'No refund for this one.')}`;
+      foot=`<button class="btn sec" data-a="go" data-x="profile:${b.th}">Book another time</button>`}
+    else if(b.st==='cancelled'){const e=b.end,alts=altsFor(b);
+      body=`${whenC(b)}${stat('mut','heart',e.kind==='noshow'?`${nm} didn't join. We're sorry.`:e.kind==='declined'?'Session cancelled':`${nm} had to cancel. We're sorry.`,`Your ${rs(b.fee)} is being refunded in full.`)}
+        ${alts.length?`<h2 class="h2">Free around the same time</h2><div class="card lst" style="padding:0">${alts.map(a=>`<div class="lrow">${AV(a.k,40)}<span class="f1"><strong>${TH[a.k].name}</strong><small>${Cap(fDT(a.t))}</small></span><button class="btn sec sm" data-a="go" data-x="times:${a.k}:${a.t}">Book</button></div>`).join('')}</div>`:''}
+        <h2 class="h2">Until your next session</h2><div class="card lst" style="padding:0"><button class="lrow" data-a="soon"><span class="lri">${I('mic',20)}</span><span class="f1"><strong>Talk to your companion</strong><small>Talk things through any time, in the app</small></span>${I('chev',18)}</button></div>
+        <button class="lrow sos2" data-a="sheet" data-x="safety"><span class="lri">${I('shield',20)}</span><span class="f1"><strong>Need support right now?</strong><small>Open the Safety Hub</small></span>${I('chev',18)}</button>`}
+    else if(b.st==='done'){body=`${whenC(b)}${stat('ok','check','Session completed','')}`;foot=`<button class="btn pri" data-a="go" data-x="profile:${b.th}">Book again</button>`}
+    else if(b.st==='missed'){body=`${whenC(b)}${stat('mut','clock','You missed this session','Missed sessions aren\'t refunded.')}`;foot=`<button class="btn pri" data-a="go" data-x="profile:${b.th}">Book another time</button>`}
+    else{const w=b.end.why,M2={declined:[`${nm} couldn't take this time`],expired:['No reply in time'],withdrawn:['You withdrew this request'],unpaid:['Not paid in time','The time was released.'],noneFit:['Request closed'],offerEnded:['The suggested times passed'],thWithdrew:[`${nm} withdrew the times`]}[w]||['Closed'];
+      body=`${whenC(b)}${stat('mut','info',M2[0],(M2[1]?M2[1]+' ':'')+'Nothing was charged.')}`;foot=`<button class="btn pri" data-a="go" data-x="profile:${b.th}">Find another time</button>`}
+    return{title:b.st==='requested'?'Your request':'Session',back:1,nav:'ther',body,foot}},
+  resched(st){const b=byId(st.id),nm=TH[b.th].short,sl=S.ui.rslot&&slotState(b.th,S.ui.rslot,b)==='open'?S.ui.rslot:null;
+    return{title:'Reschedule',back:1,body:`<p class="meta">Now: <b>${fDT(b.start)}</b>. It stays booked until ${nm} agrees to the new time.</p>${monthCal(b.th,b,'rcday','rslot','rcm','rcday','rslot','rcm')}`,
+      foot:sl?`<button class="btn pri" data-a="askMove" data-x="${b.id}">Ask for ${fDT(sl)}</button><p class="hint">Free · you can reschedule a booking once</p>`:`<button class="btn pri" disabled>Pick a new time</button>`}},
+  pay(st){const b=byId(st.id),busyP=S.ui.paying===b.id;return{title:'Payment',back:!busyP,body:`<div class="payb"><span class="mu">${TH[b.th].short} · ${fDT(b.start)}</span><strong>${rs(b.fee)}</strong></div>
+    <div class="card lst" style="padding:0"><div class="lrow"><span class="lri" style="background:#e3f3e6;color:#2f7a45;font-weight:900">e</span><span class="f1"><strong>Easypaisa</strong><small>0300 ••• 4567</small></span><button class="lnk" data-a="soon">Change</button></div></div>
+    <div class="demo-b">${I('info',16)}Demo payment, no real money</div>`,
+    foot:`<button class="btn pri" data-a="payGo" data-x="${b.id}" ${busyP?'disabled':''}>${busyP?'<span class="spin"></span>Processing':I('lock',18)+'Pay '+rs(b.fee)}</button>`}},
+  me(){return{title:'Me',nav:'me',body:`<div class="prf"><span class="av" style="width:60px;height:60px;background:#f4dccf;font-size:20px">SM</span><div class="f1"><h1 class="h1" style="font-size:21px">Sara M.</h1></div></div><div class="card lst" style="padding:0"><button class="lrow" data-a="go" data-x="rules"><span class="lri">${I('doc',20)}</span><span class="f1"><strong>How booking works</strong></span>${I('chev',18)}</button><button class="lrow" data-a="soon"><span class="lri">${I('wallet',20)}</span><span class="f1"><strong>Payment method</strong></span>${I('chev',18)}</button><button class="lrow" data-a="soon"><span class="lri">${I('bell',20)}</span><span class="f1"><strong>Notifications</strong></span>${I('chev',18)}</button></div>`}},
+  rules(){const sec=(id,t,c)=>{const o=S.ui.open===id;return`<div class="acc"><button class="acch" data-a="accT" data-x="${id}" aria-expanded="${o}"><strong>${t}</strong>${I(o?'x':'chev',18)}</button>${o?`<div class="accb">${c}</div>`:''}</div>`};
+    const r=(a,b2)=>`<tr><td>${a}</td><td><b>${b2}</b></td></tr>`;
+    return{title:'How booking works',back:1,nav:'me',body:`${sec('book','Booking and paying','<p class="p sm">Send a request: nothing to pay. Your therapist has 24 hrs to accept or suggest other times. Once accepted, you have up to 12 hrs to pay. Your session is booked once you pay.</p>')}
+      ${sec('cancel','Cancelling',`<table class="rtab"><tr><th>When</th><th>You get back</th></tr>${r('More than 24 hrs before','100%')}${r('24 to 2 hrs before','50%')}${r('Under 2 hrs, or missed','Nothing')}</table><p class="p sm" style="margin-top:8px">Booked at short notice? You get a full refund for a short time after paying.</p>`)}
+      ${sec('move','Rescheduling','<p class="p sm">Once per booking, free, more than 2 hrs before, if your therapist agrees. Your booking stays until they do.</p>')}
+      ${sec('ther','If your therapist cancels','<p class="p sm">You always get a full refund, or a new time you choose.</p>')}
+      ${sec('cal','Sessions kept','<p class="p sm">The share of sessions a therapist kept as booked in the last 90 days. Green 98 or more, orange 95 to 97, red under 95.</p>')}`}}
+};
+function altsFor(b){const out=[];for(const k of Object.keys(TH)){if(k===b.th||!TH[k].tags.some(x=>TH[b.th].tags.includes(x)))continue;let best=null;for(let i=-1;i<=2;i++){for(const t of daySlots(k,addD(sod(b.start),i))){if(slotState(k,t)!=='open')continue;if(!best||Math.abs(t-b.start)<Math.abs(best-b.start))best=t}}if(best)out.push({k,t:best})}return out.slice(0,2)}
+
+function sheetHTML(){const s=S.ui.sheet;if(!s)return'';const [k,id]=s.split(':'),b=id&&k!=='rel'&&k!=='reviews'?byId(id):null;let h='';
+  if(k==='rel'){const t=TH[id],r=relOf(id),bd=band(r);
+    h=`<div class="relh">${shieldSVG(id,64)}<div><h2 class="h2">${bd.k==='n'?'New therapist':bd.s+'% of sessions kept'}</h2><p class="p sm">${bd.k==='n'?`${t.short} has had ${r.n} sessions so far. A score shows after 10.`:`${t.short} kept ${W(r.n-r.b)} of ${r.n} sessions as booked in the last 90 days.`}</p></div></div>
+    <p class="p sm">It goes down when a therapist cancels late, reschedules sessions or misses them.</p>
+    <div class="lg"><div><span class="dot" style="background:${SHC.g}"></span><b>98 or more</b><span class="mu">Keeps almost every session</span></div><div><span class="dot" style="background:${SHC.a}"></span><b>95 to 97</b><span class="mu">Keeps most sessions</span></div><div><span class="dot" style="background:${SHC.r}"></span><b>Under 95</b><span class="mu">Has changed several sessions</span></div></div>
+    <button class="btn pri" data-a="closeSheet">Got it</button>`}
+  else if(k==='reviews'){const r=RV[id],t=TH[id];
+    h=`<div class="rowh"><h2 class="h2">Reviews for ${t.short}</h2><button class="ib" data-a="closeSheet" aria-label="Close">${I('x',20)}</button></div>
+    <div class="rvs"><div class="rvbig"><strong>${r.avg.toFixed(1)}</strong><span class="stars">${STARS(r.avg,16)}</span><small>${r.n} reviews</small></div><div class="rvd">${r.dist.map((c,i)=>`<div><span>${5-i}</span><i><b style="width:${Math.round(c/r.n*100)}%"></b></i><small>${c}</small></div>`).join('')}</div></div>
+    <div class="rvl">${r.list.map(([st,d,tx])=>`<article class="rv"><div class="rowh"><span class="stars">${STARS(st,14)}</span><small class="mu">${d}</small></div><p>${esc(tx)}</p><small class="mu">Verified client · name hidden</small></article>`).join('')}</div>
+    <p class="hint">Only clients who completed a session can leave a review.</p>`}
+  else if(k==='fgen'||k==='flang'){const G=k==='fgen',O=G?[['','Any'],['f','Female'],['m','Male']]:[['','Any'],['Urdu','Urdu'],['English','English'],['Punjabi','Punjabi'],['Pashto','Pashto'],['Sindhi','Sindhi']],cur=(G?S.ui.fg:S.ui.fl)||'';
+    h=`<h2 class="h2">${G?'Therapist gender':'Speaks'}</h2><div class="opts" role="radiogroup">${O.map(([v,a])=>`<button class="opt${cur===v?' on':''}" role="radio" aria-checked="${cur===v}" data-a="fSet" data-x="${G?'g':'l'}:${v}"><span class="f1"><strong>${a}</strong></span><span class="rd"></span></button>`).join('')}</div>`}
+  else if(k==='sort'){const O=[['match','Best match','Specialty and availability'],['price','Lowest fee',''],['score','Most sessions kept','Rarely cancels or reschedules'],['soon','Soonest available','Earliest open time']];
+    h=`<h2 class="h2">Sort therapists</h2><div class="opts" role="radiogroup">${O.map(([v,a,b2])=>`<button class="opt${S.ui.sort===v?' on':''}" role="radio" aria-checked="${S.ui.sort===v}" data-a="sortSet" data-x="${v}"><span class="f1"><strong>${a}</strong>${b2?`<small>${b2}</small>`:''}</span><span class="rd"></span></button>`).join('')}</div>`}
+  else if(k==='withdraw')h=`<h2 class="h2">Withdraw this request?</h2><p class="p">You haven't paid anything.</p><button class="btn pri" data-a="closeSheet">Keep request</button><button class="btn gh dng" data-a="withdrawGo" data-x="${b.id}">Withdraw</button>`;
+  else if(k==='noneFit'){const th=b.rq&&b.rq.by==='th';h=`<h2 class="h2">${th?'Cancel and get a refund?':'Close this request?'}</h2><p class="p">${th?`You'll get your full ${rs(b.fee)} back within 5 working days.`:'You haven\'t paid anything.'}</p><button class="btn pri" data-a="closeSheet">Go back</button><button class="btn gh${th?'':' dng'}" data-a="noneFitGo" data-x="${b.id}">${th?'Cancel and refund me':'Close request'}</button>`}
+  else if(k==='cancel'){const {p,why}=pctAt(b,S.now),ref=b.fee*p/100,c=p===100?'g':p===50?'a':'r';const canMove=!b.uRes&&!b.rq&&b.start-S.now>2*H;
+    h=`<h2 class="h2">Cancel this session?</h2><div class="refbox ${c}"><small>You'll get back</small><strong>${rs(ref)}</strong><span>${p===100?'Full refund':p===50?'Half':'No refund'} · ${why}</span></div>
+    ${S.ui.more?`<div class="mlbl">How your refund changes</div>${refundTL(b)}`:`<button class="lnk" data-a="more">${I('info',16)}Why this amount?</button>`}
+    <button class="btn pri" data-a="closeSheet">Keep my session</button>${canMove?`<button class="btn sec" data-a="go" data-x="resched:${b.id}">Reschedule instead, free</button>`:''}<button class="btn gh dng" data-a="cancelGo" data-x="${b.id}">${ref?'Cancel and get '+rs(ref)+' back':'Cancel without refund'}</button>`}
+  else if(k==='thinfo'){const t=TH[b.th],r=RV[b.th],bk=b.paidAt||b.created;
+    h=`<div class="rowh"><h2 class="h2">Your therapist</h2><button class="ib" data-a="closeSheet" aria-label="Close">${I('x',20)}</button></div>
+    <div class="prf">${AV(b.th,64)}<div class="f1"><strong class="tin">${t.name}</strong><small>${t.role}</small><span class="rvi"><span class="stars">${STARS(r.avg,14)}</span><small>${r.avg.toFixed(1)} · ${r.n} reviews</small></span></div></div>${KEPT(b.th)}
+    <div class="card bkd"><div><small>Your session</small><strong>${Cap(fDT(b.start))}</strong><span>50 min video</span></div><div><small>Booked on</small><strong>${Cap(fD(bk))}</strong><span>${b.st==='confirmed'?'Paid '+rs(b.fee):'Fee '+rs(b.fee)}</span></div></div>
+    <section class="psec"><h2 class="h2">About</h2><p class="p">${t.about}</p></section>
+    <section class="psec"><h2 class="h2">Can help you with</h2><div class="chips wr">${t.help.map(x=>`<span class="chip">${x}</span>`).join('')}</div></section>
+    <section class="psec"><h2 class="h2">Languages</h2><p class="p">${t.lang}</p></section>
+    <section class="psec"><h2 class="h2">Qualifications</h2><p class="p">${t.quals}</p><p class="ver">${I('check',16)}Verified by EmpathOS</p></section>
+    <button class="btn sec" data-a="go" data-x="profile:${b.th}">Open full profile</button>`}
+  else if(k==='noMove'){const used=b.uRes;
+    h=`<h2 class="h2">This session can't be rescheduled</h2><p class="p">${used?`You've already rescheduled this booking once. Each booking can be rescheduled one time, for free.`:`Sessions can't be rescheduled in the last 2 hours before they start.`}</p>
+    <button class="btn pri" data-a="closeSheet">Keep my session</button><button class="btn gh dng" data-a="sheet" data-x="cancel:${b.id}">Cancel instead</button>`}
+  else if(k==='safety')h=`<h2 class="h2">Safety Hub</h2><p class="p">The full Safety Hub is outside this prototype. If you're in danger, call Rescue 1122 now.</p><button class="btn pri" data-a="closeSheet">Close</button>`;
+  return`<button class="scrim" data-a="closeSheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>${h}</div>`}
+
+function rPhone(){const top=S.ui.st[S.ui.st.length-1];if(top.id&&!byId(top.id))S.ui.st=[{k:'mine'}];const v=SCR[S.ui.st[S.ui.st.length-1].k](S.ui.st[S.ui.st.length-1]);const nv=v.nav;
+  const NAV=nv?`<nav class="bn">${[['home','home','Home'],['talk','mic','Talk'],['journal','book','Journal'],['ther','users','Therapists'],['me','user','Me']].map(([k,ic,l])=>`<button class="${k===nv?'on':''}" data-a="nav" data-x="${k}" ${k===nv?'aria-current="page"':''}>${I(ic,22)}<em>${l}</em></button>`).join('')}</nav>`:'';
+  const tst=S.ui.toast?`<div class="toast" role="status"><button data-a="${S.ui.toast.id?'go':'closeToast'}" data-x="detail:${S.ui.toast.id||''}">${I('bell',20)}<span>${S.ui.toast.text}</span></button><button class="x" data-a="closeToast" aria-label="Dismiss">${I('x',16)}</button></div>`:'';
+  return`<div class="sb"><span>${fT(S.now).replace(/ (AM|PM)/,'')}</span><span class="sbi"><i></i><i></i><i></i><b></b></span></div><div class="ab">${v.back?`<button class="ib" data-a="back" aria-label="Back">${I('back',22)}</button>`:'<span class="abs"></span>'}<div class="abt">${v.title}</div><button class="sos" data-a="sheet" data-x="safety" aria-label="Safety Hub">${I('shield',20)}</button></div><div class="ct" id="pct">${v.body}</div>${v.foot?`<div class="ft">${v.foot}</div>`:''}${NAV}${sheetHTML()}${tst}`}
+
+/* ---------- therapist dashboard ---------- */
+const akB=()=>S.bk.filter(b=>b.th==='ak');
+const due=(t,lbl='')=>{const l=t-S.now;return`<span class="dueb"><b>${lbl}${fDT(t)}</b><span class="due${l<3*H?' hot':''}">${I('clock',13)}${dur(l)} left</span></span>`};
+const cl=b=>`<strong class="nw">${esc(cn(b))}</strong><small>${esc(b.tag)}</small>`;
+function rDash(){const pg=S.dui.pg,rq=akB(),nReq=rq.filter(b=>b.st==='requested'||(b.st==='confirmed'&&b.rq&&b.rq.by==='cl'&&b.rq.st==='open')).length;
+  const nav=[['req','inbox','Requests',nReq],['sch','cal','Schedule',0],['rel','chart','Reliability',0],['rules','doc','Booking rules',0]];
+  const side=`<nav class="side"><div class="logo"><span></span>EmpathOS</div>${nav.map(([k,ic,l,n])=>`<button class="sn${pg===k?' on':''}" data-a="pg" data-x="${k}" ${pg===k?'aria-current="page"':''}>${I(ic,18)}${l}${n?`<span class="ct2">${n}</span>`:''}</button>`).join('')}<div class="sme"><span class="av" style="width:36px;height:36px;background:#cfe0ea;font-size:13px">AK</span><div><strong>Dr. Ayesha Khan</strong><small>Clinical psychologist</small></div></div></nav>`;
+  const main=DP[pg]();
+  return`${side}<div class="dmn" id="dmn">${main}</div>${mdlHTML()}${S.dui.toast?`<div class="dtoast" role="status">${I('bell',18)}<span class="f1">${S.dui.toast}</span><button data-a="closeDToast" aria-label="Dismiss">${I('x',14)}</button></div>`:''}`}
+const susBanner=()=>{if(!susp())return'';const n=S.rel.susN||1,perm=S.rel.sus===Infinity;return`<div class="banner x">${I('alert',20)}<div><strong>${perm?'Your account is closed to new bookings permanently':`Account suspended for ${susLbl(n)}, until ${fD(S.rel.sus)}`}</strong><small>Your score fell under 90% with 3 or more broken sessions. Clients can't send you new requests. Sessions already booked still go ahead.${perm?'':` This is suspension ${n} of 4. The next one would be ${susLbl(n+1)}.`}${perm?'':' When it ends, the sessions that caused it stop counting.'}</small></div></div>`};
+const PH=()=>`<div class="banner i">${I('info',18)}<div><small>Placeholder page. It belongs to another part of the therapist portal, not the booking module.</small></div></div>`;
+const pnl=(t,sub,b)=>`<section class="pnl"><div class="pnh"><h3>${t}</h3>${sub?`<small>${sub}</small>`:''}</div>${b}</section>`;
+const DP={
+  req(){const A=akB(),reqs=A.filter(b=>b.st==='requested').sort((a,b)=>a.replyBy-b.replyBy),moves=A.filter(b=>b.st==='confirmed'&&b.rq&&b.rq.by==='cl'&&b.rq.st==='open'),unpaid=A.filter(b=>b.st==='accepted'),offers=A.filter(b=>b.st==='offered'||(b.st==='confirmed'&&b.rq&&b.rq.st==='offered'));
+    const rt=S.dui.rt||'new';
+    const acts=b=>`<div class="rowb"><button class="wb pri" data-a="tAccept" data-x="${b.id}">Accept</button><button class="wb sec" data-a="tOffer" data-x="${b.id}">Offer times</button><button class="wb gh dng" data-a="tDecline" data-x="${b.id}">Decline</button></div>`;
+    const T=[['new','New bookings',reqs.length],['move','Reschedule requests',moves.length],['pay','Waiting for payment',unpaid.length],['offers','Your offers',offers.length]];
+    const P={
+      new:[`Answer within 24 hrs, or before the session if it's sooner. Unanswered requests close on their own.`,reqs.length?`<table class="tbl"><thead><tr><th>Client</th><th>Asked for</th><th>Reply by</th><th></th></tr></thead><tbody>${reqs.map(b=>`<tr><td>${cl(b)}${b.note?'<small class="qn">"'+esc(b.note)+'"</small>':''}</td><td class="nw">${Cap(fDT(b.start))}</td><td>${due(b.replyBy)}</td><td>${acts(b)}</td></tr>`).join('')}</tbody></table>`:'<p class="dempty">No new requests. New ones show here with their reply-by time.</p>'],
+      move:[`If you decline or don't answer, the session stays as booked.`,moves.length?`<table class="tbl"><thead><tr><th>Client</th><th>Reschedule</th><th>Reply by</th><th></th></tr></thead><tbody>${moves.map(b=>`<tr><td>${cl(b)}</td><td class="nw"><small>From ${fDT(b.start)}</small><strong>To ${fDT(b.rq.to)}</strong></td><td>${due(b.rq.replyBy)}</td><td>${acts(b)}</td></tr>`).join('')}</tbody></table>`:'<p class="dempty">No reschedule requests right now.</p>'],
+      pay:[`Online sessions only. The time is held for the client until the deadline.`,unpaid.length?`<table class="tbl"><thead><tr><th>Client</th><th>Session</th><th>Pays by</th></tr></thead><tbody>${unpaid.map(b=>`<tr><td>${cl(b)}</td><td class="nw">${Cap(fDT(b.start))}</td><td>${due(b.payBy)}</td></tr>`).join('')}</tbody></table>`:'<p class="dempty">Nobody is waiting to pay.</p>'],
+      offers:[`Offered times stay held until the client picks one or you withdraw.`,offers.length?`<table class="tbl"><thead><tr><th>Client</th><th>For</th><th>Times offered</th><th></th></tr></thead><tbody>${offers.map(b=>{const sl=b.st==='offered'?b.offer.slots:b.rq.slots;return`<tr><td>${cl(b)}</td><td><small>${b.st==='offered'?'New booking':b.rq.by==='th'?'You asked to reschedule':'Their reschedule request'}</small></td><td><small>${sl.map(t=>Cap(fDT(t))).join('<br>')}</small></td><td><div class="rowb"><button class="wb sec" data-a="tWithdraw" data-x="${b.id}">Withdraw</button></div></td></tr>`}).join('')}</tbody></table>`:'<p class="dempty">No open offers.</p>']};
+    return`<div class="dh"><div><h2>Requests</h2></div></div>${susBanner()}<div class="rtabs" role="tablist">${T.map(([k,l,n])=>`<button role="tab" aria-selected="${rt===k}" class="${rt===k?'on':''}" data-a="rt" data-x="${k}">${l}${n?`<b>${n}</b>`:''}</button>`).join('')}</div><section class="pnl"><p class="wp sm" style="margin:0">${P[rt][0]}</p>${P[rt][1]}</section>`},
+  sch(){const A=akB(),up=A.filter(b=>b.st==='confirmed').sort((a,b)=>a.start-b.start),ended=A.filter(b=>['done','missed','cancelled'].includes(b.st)).sort((a,b)=>b.end.at-a.end.at);
+    const today=up.filter(b=>sod(b.start)===sod(S.now)).length,week=up.filter(b=>b.start<addD(sod(S.now),7)).length,held=up.reduce((a,b)=>a+b.fee,0),open=A.filter(b=>b.st==='requested').length;
+    const days=[...new Set(up.map(b=>sod(b.start)))];
+    const st=b=>{const q=b.rq;if(S.now>=b.start)return'<span class="dchip ok">In session</span>';if(q&&q.by==='th')return'<span class="dchip act">You offered new times</span>';if(q&&q.st==='offered')return'<span class="dchip act">You suggested times</span>';if(q)return'<span class="dchip new">Client asked to reschedule</span>';return'<span class="dchip ok">Booked · paid</span>'};
+    const out=b=>{if(b.st==='done')return`Session held · <b>${rs(b.fee)}</b> released to you`;if(b.st==='missed')return`Client didn't show · you receive <b>${rs(b.fee)}</b>`;const e=b.end;if(e.by==='cl')return`Client cancelled ${dur(b.start-e.at)} before · you receive <b>${rs(e.keep)}</b>`;return`${e.kind==='noshow'?"You didn't join":e.kind==='declined'?'Client declined your new times':'You cancelled'} · client refunded in full · ${nb(e.w)}`};
+    return`<div class="dh"><div><h2>Schedule</h2><p>Advances are held by EmpathOS until each session is over.</p></div></div>${susBanner()}
+    <div class="kps"><div class="kp"><strong>${today}</strong><span>Sessions today</span></div><div class="kp"><strong>${week}</strong><span>Next 7 days</span></div><div class="kp"><strong>${rs(held)}</strong><span>Advances held</span><small>Released after each session</small></div><div class="kp"><strong>${open}</strong><span>Open requests</span></div></div>
+    ${pnl('Upcoming sessions','You can reschedule each booking once. Changes affect your reliability score.',up.length?days.map(d=>`<div class="day"><h4>${Cap(fDT(d).split(',')[0])}${sod(d)===sod(S.now)||sod(d)===sod(addD(S.now,1))?' · '+fD(d):''}</h4>${up.filter(b=>sod(b.start)===d).map(b=>`<div class="srow"><time>${fT(b.start)}</time><span class="f1"><strong>${esc(cn(b))}</strong><small>${esc(b.tag)} · Video</small></span>${st(b)}${b.rq&&(b.rq.by==='th'||b.rq.st==='offered')?`<button class="wb sec" data-a="tWithdraw" data-x="${b.id}">Withdraw</button>`:b.rq?`<button class="wb sec" data-a="pg2" data-x="move">Answer</button>`:`<button class="wb sec" data-a="tChange" data-x="${b.id}:move" ${S.now>=b.start?'disabled':''}>Reschedule</button><button class="wb sec dng" data-a="tChange" data-x="${b.id}:cancel" ${S.now>=b.start?'disabled':''}>Cancel</button>`}</div>`).join('')}</div>`).join(''):'<p class="dempty">No booked sessions.</p>')}
+    ${ended.length?pnl('Recent outcomes','',`<table class="tbl"><tbody>${ended.slice(0,6).map(b=>`<tr><td>${cl(b)}</td><td class="nw">${Cap(fDT(b.start))}</td><td>${out(b)}</td></tr>`).join('')}</tbody></table>`):''}`},
+  rel(){const r=relOf('ak'),bd=band(r);const pos=bd.s==null?null:Math.max(0,Math.min(100,(bd.s-85)/15*100));
+    const ban=bd.k==='n'?`<div class="banner i">${I('info',20)}<div><strong>Your badge appears after 10 sessions</strong><small>You've had ${r.n} so far. Until then there's no badge, warning or suspension.</small></div></div>`:bd.k==='r'?`<div class="banner r">${I('alert',20)}<div><strong>Your score is ${bd.s}%, below 95%</strong><small>Clients see a red badge. If it falls under 90% with 3 or more broken sessions, your account is suspended from new bookings: 1 month the first time, then 3 months, 1 year, and finally for good. Sessions already booked still go ahead.</small></div></div>`:bd.k==='x'?susBanner():'';
+    const lbl={g:'Green badge',a:'Orange badge',r:'Red badge',x:'Red · suspended',n:'No badge yet'}[bd.k];
+    return`<div class="dh"><div><h2>Reliability</h2><p>Clients see this on your profile before they book. It's the share of your booked sessions in the last 90 days that went ahead as booked.</p></div><label class="dg" style="font-size:12.5px;color:#6d7a84">Demo history <select class="dsel" style="font:600 13px Inter,sans-serif;min-height:36px" data-c="relPreset">${[['g','Green, 98.4%'],['a','Orange, 96.7%'],['r','Red warning, 93%'],['x','Suspended, 88.8%'],['n','New, 6 sessions']].map(([k,l])=>`<option value="${k}" ${S.rel.preset===k?'selected':''}>${l}</option>`).join('')}</select></label></div>${ban}
+    <div class="g2w" style="grid-template-columns:1.1fr 1fr"><section class="pnl"><div class="score"><strong>${bd.s==null?'–':bd.s+'%'}</strong><div>${bd.k==='n'?'<span class="dchip">No badge yet</span>':`<span class="rel ${bd.k==='x'?'r':bd.k}"><i></i>${lbl}</span>`}<small style="color:#5e6b75">${W(r.n-r.b)} of ${r.n} sessions kept · ${nb(r.b)}</small></div></div>
+      ${pos==null?'':`<div class="sbar"><span class="x" style="flex:5">Suspend*</span><span class="r" style="flex:5">Warning</span><span class="a" style="flex:3">Orange</span><span class="g" style="flex:2" title="Green"></span><i style="left:${pos}%"></i></div><div class="sbl"><small style="left:0">85%</small><small style="left:33.3%">90%</small><small style="left:66.7%">95%</small><small style="left:86.7%">98%</small><small style="left:100%">100%</small></div><small style="color:#6d7a84">*Only with 3 or more broken sessions.</small>`}</section>
+      <div class="kps" style="grid-template-columns:1fr 1fr"><div class="kp"><strong>${W(r.b)}</strong><span>Broken sessions</span><small>Last 90 days</small></div><div class="kp"><strong>${r.n}</strong><span>Booked sessions</span><small>Last 90 days</small></div><div class="kp"><strong>${bd.s==null?'–':bd.s>=98?'Green':bd.s>=95?(98-bd.s).toFixed(1)+'%':(95-bd.s).toFixed(1)+'%'}</strong><span>${bd.s==null?'Score':bd.s>=98?'Top band':'To the next band'}</span></div></div></div>
+    ${pnl('What counted','Each item leaves the score 90 days after it happened',r.b||S.rel.items.length?`<table class="tbl"><thead><tr><th>Date</th><th>Client</th><th>What happened</th><th>Counts as</th><th>Leaves the score</th></tr></thead><tbody>${S.rel.items.filter(i=>!(i.sv&&S.now>=i.sv)).map(i=>`<tr><td class="nw">${fD(i.at)}</td><td>${esc(i.who)}</td><td>${esc(i.what)}</td><td><b>${W(i.w)}</b></td><td class="nw">${i.sv&&i.sv<i.at+90*D?(i.sv===Infinity?'Never':fD(i.sv)+'<small class="mu"> · suspension ends</small>'):fD(i.at+90*D)}</td></tr>`).join('')}</tbody></table>`:'<p class="dempty">Nothing has counted against you in the last 90 days.</p>')}
+    ${pnl('What counts','',`<table class="tbl"><thead><tr><th>What you do</th><th>More than 3 days before</th><th>24 hrs to 3 days</th><th>Under 24 hrs</th></tr></thead><tbody><tr><td>Cancel</td><td>¼</td><td>½</td><td>1</td></tr><tr><td>Reschedule, and the client accepts</td><td>0</td><td>0</td><td>½</td></tr><tr><td>Reschedule, and the client declines</td><td>¼</td><td>½</td><td>1</td></tr><tr><td>Don't show up</td><td colspan="3">2</td></tr></tbody></table><small style="color:#6d7a84">Slow replies don't count.</small>`)}`},
+  home(){const A=akB(),up=A.filter(b=>b.st==='confirmed').sort((a,b)=>a.start-b.start),td=up.filter(b=>sod(b.start)===sod(S.now)),nq=A.filter(b=>b.st==='requested').length+A.filter(b=>b.rq&&b.rq.by==='cl'&&b.rq.st==='open').length,bd=band(relOf('ak'));
+    return`<div class="dh"><div><h2>Good ${new Date(S.now).getHours()<12?'morning':new Date(S.now).getHours()<17?'afternoon':'evening'}, Dr. Khan</h2><p>${fD(S.now)}</p></div></div>
+    <div class="kps"><div class="kp"><strong>${td.length}</strong><span>Sessions today</span></div><div class="kp"><strong>${nq}</strong><span>Need your answer</span></div><div class="kp"><strong>${up.length}</strong><span>Upcoming sessions</span></div><div class="kp"><strong>${bd.s==null?'New':bd.s+'%'}</strong><span>Sessions kept</span></div></div>
+    <div class="g2w">${pnl('Today','',td.length?td.map(b=>`<div class="srow"><time>${fT(b.start)}</time><span class="f1"><strong>${esc(cn(b))}</strong><small>Video session</small></span></div>`).join(''):'<p class="dempty">No sessions today.</p>')}
+    ${pnl('Needs your answer','',nq?`<p class="wp">${nq} request${nq>1?'s':''} waiting.</p><div><button class="wb pri" data-a="pg" data-x="req">Open requests</button></div>`:'<p class="dempty">You\'re all caught up.</p>')}</div>`},
+  clients(){const rows=[['Zara K.','7','Thu 3 Dec','Journal, talk summaries'],['Bilal R.','4','Tue 1 Dec','Nothing'],['Ali H.','2','Mon 30 Nov','Talk summaries'],['Hina T.','0','None yet','Nothing'],['Usman A.','3','Fri 27 Nov','Journal']];
+    return`<div class="dh"><div><h2>Clients</h2><p>People you have seen or are booked with.</p></div></div>${PH()}${pnl('All clients','',`<table class="tbl"><thead><tr><th>Client</th><th>Sessions</th><th>Last session</th><th>Shares with you</th></tr></thead><tbody>${rows.map(r=>`<tr><td><strong>${r[0]}</strong></td><td>${r[1]}</td><td>${r[2]}</td><td><small>${r[3]}</small></td></tr>`).join('')}</tbody></table>`)}`},
+  nb(){const c=[['Zara K.','6 notes','Updated Thu 3 Dec'],['Bilal R.','4 notes','Updated Tue 1 Dec'],['Ali H.','2 notes','Updated Mon 30 Nov'],['Usman A.','3 notes','Updated Fri 27 Nov']];
+    return`<div class="dh"><div><h2>Notebooks</h2><p>Private session notes, one notebook per client. Only you can see them.</p></div><button class="wb pri" data-a="dsoon">New note</button></div>${PH()}<div class="g2w">${c.map(x=>`<section class="pnl"><div class="pnh"><h3>${x[0]}</h3><small>${x[1]}</small></div><p class="wp sm" style="margin:0">${x[2]}</p><div><button class="wb sec" data-a="dsoon">Open notebook</button></div></section>`).join('')}</div>`},
+  prof(){const t=TH.ak;return`<div class="dh"><div><h2>Profile</h2><p>What clients see before they book.</p></div><button class="wb pri" data-a="dsoon">Save changes</button></div>${PH()}
+    <div class="g2w">${pnl('About you','',`<p class="wp">${t.about}</p><small style="color:#6d7a84">Can help with: ${t.help.join(', ')}</small><small style="color:#6d7a84">Languages: ${t.lang}</small>`)}
+    ${pnl('Sessions and fees','',`<p class="wp" style="margin:0">50 min video · ${rs(t.fee)} · paid in the app</p>`)}
+    ${pnl('Weekly availability','',`<p class="wp" style="margin:0">Mon to Sat · 10 AM to 8 PM</p><small style="color:#6d7a84">Sunday off</small>`)}</div>`},
+  acct(){return`<div class="dh"><div><h2>Account and security</h2></div></div>${PH()}<div class="g2w">${pnl('Sign-in','',`<p class="wp" style="margin:0">Email: a.khan@example.com</p><p class="wp" style="margin:0">Password last changed 2 months ago</p>`)}${pnl('Two-step verification','',`<span class="dchip ok">On</span><p class="wp sm" style="margin:0">Codes from your authenticator app.</p>`)}${pnl('Signed-in devices','',`<p class="wp" style="margin:0">Chrome on Windows · Lahore · now</p><p class="wp" style="margin:0">Safari on iPhone · Lahore · 2 days ago</p>`)}${pnl('Verification','',`<p class="wp" style="margin:0">CNIC and degree verified on 2 Nov 2026</p>`)}</div>`},
+  rules(){return`<div class="dh"><div><h2>Booking rules</h2><p>You agreed to these rules on 2 Nov 2026, before your profile went live.</p></div><span class="dchip ok">Agreed</span></div>
+    <div class="rgrid"><div><strong>${I('clock',18)}Reply within 24 hrs</strong><small>Accept, offer up to 3 other times, or decline. If the session is sooner, answer before it starts. Unanswered requests close.</small></div><div><strong>${I('wallet',18)}Clients pay after you accept</strong><small>EmpathOS holds the advance and pays you after the session. You never handle refunds.</small></div><div><strong>${I('heart',18)}You're protected from late cancels</strong><small>Client cancels 24 to 2 hrs before: you keep 50%. Under 2 hrs or a no-show: you keep 100%.</small></div><div><strong>${I('refresh',18)}One reschedule each</strong><small>You and the client can each reschedule a booking once. A reschedule you ask for must offer the client up to 3 new times.</small></div><div><strong>${I('star',18)}Reliability badge</strong><small>Your cancellations, declined reschedules and no-shows lower the share of sessions kept. Clients see it as a coloured badge.</small></div><div><strong>${I('alert',18)}Warnings and suspensions</strong><small>Under 95%: warning. Under 90% with 3 or more broken sessions: suspension from new bookings. 1st: 1 month. 2nd: 3 months. 3rd: 1 year. 4th: permanent. Tied to your CNIC. When a suspension ends, the sessions that caused it stop counting. Nothing applies before 10 sessions.</small></div></div>
+    ${pnl('Clients always know the cost','',`<p style="margin:0;color:#4a5761">Before a client cancels or reschedules a session, the app shows them the exact amount they get back. When you cancel or reschedule one, they always get a full refund or a new time they choose.</p>`)}`}
+};
+function slotGrid(b,picks){const days=[...Array(6)].map((_,i)=>addD(sod(S.now),i));return`<div class="wsl">${days.map(d=>`<div><small>${new Date(d).getDate()===new Date(S.now).getDate()?'Today':fD(d)}</small>${daySlots('ak',d).filter(t=>t>S.now&&new Date(t).getDay()!==0).map(t=>{const s=t===b.start?'taken':slotState('ak',t,b),on=picks.includes(t);return`<button class="${on?'on':''}" data-a="mPick" data-x="${t}" ${s!=='open'?'disabled':''} aria-pressed="${on}">${fT(t)}</button>`}).join('')||'<small>Day off</small>'}</div>`).join('')}</div>`}
+function mdlHTML(){const m=S.dui.modal;if(!m)return'';const b=byId(m.id);let h='';const c=esc(cfirst(b));
+  if(m.k==='offer'){const mv=b.st==='confirmed';h=`<h3>Offer other times to ${esc(cn(b))}</h3><p>${mv?`They asked to reschedule ${fDT(b.start)} to ${fDT(b.rq.to)}.`:`They asked for ${fDT(b.start)}.`} Pick up to 3 open times. They're held for ${c} until they choose or you withdraw.</p>${slotGrid(b,m.picks)}<textarea class="wta" data-i="mnote" maxlength="200" placeholder="Short note, for example: Could we do an evening instead?">${esc(m.note)}</textarea><div class="mft"><span class="hint">${m.picks.length} of 3 selected</span><button class="wb gh" data-a="mClose">Cancel</button><button class="wb pri" data-a="mSend" ${m.picks.length?'':'disabled'}>Send ${m.picks.length||''} time${m.picks.length===1?'':'s'}</button></div>`}
+  else if(m.k==='decline'){const mv=b.st==='confirmed';const lk=mv?b.rq.p:0;h=`<h3>${mv?`Decline ${esc(cn(b))}'s reschedule request?`:`Decline ${esc(cn(b))}'s request?`}</h3><p>${mv?`The session stays at ${fDT(b.start)}. ${c} can cancel for ${lk}% back for the next 2 hrs, the rate from when they asked. This doesn't affect your score.`:`Nothing is charged and ${c} can pick another time. This doesn't affect your score. Offering other times is often kinder than a plain no.`}</p><div class="mft">${mv?'':`<button class="wb sec" data-a="tOffer" data-x="${b.id}">Offer other times instead</button>`}<button class="wb gh" data-a="mClose">Keep it</button><button class="wb pri" data-a="mDecline">Decline</button></div>`}
+  else if(m.k==='change'){const d=b.start-S.now,w=tw(d),wa=d<D?.5:0,canMove=!b.tRes;const mode=m.mode;
+    const wImp=w;const now=band(relOf('ak')),aft=scoreAfter(wImp);
+    const impT=mode==='move'?(wa?`Counts as ½ broken session if ${c} accepts a new time, and 1 if they decline.`:`No effect if ${c} accepts a new time. Counts as ${nb(w)} if they decline.`):`Counts as ${nb(w)}.`;
+    const tone=wImp===0?'g':aft.k==='g'||aft.k==='a'?'a':'r';
+    if(mode==='move'&&!canMove){h=`<h3>Reschedule ${esc(cn(b))}'s session · ${fDT(b.start)}</h3><p>You've already rescheduled this booking once. Each booking can be rescheduled one time, so a second change has to be a cancellation.</p><div class="mft"><button class="wb gh" data-a="mClose">Keep the session</button><button class="wb pri" style="background:#a23347" data-a="mMode" data-x="cancel">Cancel session instead</button></div>`}else{
+    h=`<h3>${mode==='move'?'Reschedule':'Cancel'} ${esc(cn(b))}'s session · ${fDT(b.start)}</h3><p>${mode==='move'?`The session is ${dur(d)} away. Pick up to 3 new times. ${c} chooses one, or gets a full refund.`:`The session is ${dur(d)} away (${d>3*D?'more than 3 days':d>=D?'24 hrs to 3 days':'under 24 hrs'} before). ${c} gets a full refund.`}</p>
+    ${mode==='move'?slotGrid(b,m.picks):''}
+    
+    <textarea class="wta" data-i="mnote" maxlength="200" placeholder="Message to ${c}, for example: I'm sorry, a hospital duty came up.">${esc(m.note)}</textarea>
+    <div class="imp ${tone}">${I('info',16)}<span>${impT} Your score now: <b>${now.s==null?'no badge':now.s+'%'}</b>. ${wImp?`Worst case after this: <b>${aft.s==null?'no badge':aft.s+'%'}</b>${aft.k!==now.k&&aft.s!=null?` (${{g:'green',a:'orange',r:'red',x:'red, account suspended'}[aft.k]} badge)`:''}.`:''}</span></div>
+    <div class="mft">${mode==='move'?`<span class="hint">${m.picks.length} of 3 selected</span>`:''}<button class="wb gh" data-a="mClose">Keep the session</button>${mode==='move'?`<button class="wb pri" data-a="mSend" ${m.picks.length?'':'disabled'}>Send ${m.picks.length||''} time${m.picks.length===1?'':'s'}</button>`:`<button class="wb pri" style="background:#a23347" data-a="mCancel">Cancel session</button>`}</div>`}}
+  return`<div class="mdl" role="dialog" aria-modal="true"><div class="mbox">${h}</div></div>`}
+
+/* ---------- demo strip, tabs, log ---------- */
+function focusB(){const top=S.ui.st[S.ui.st.length-1];if(top.id){const b=byId(top.id);if(b&&ACTIVE.includes(b.st))return b}return mineB().filter(b=>ACTIVE.includes(b.st)).sort((a,b)=>a.start-b.start)[0]}
+function rDemo(){const b=focusB();const js=b&&['accepted','confirmed'].includes(b.st)?[[26*H,'26 hrs before (full refund)'],[5*H,'5 hrs before (50% back)'],[90*M,'90 min before (no refund)'],[0,'The session start']].filter(([x])=>b.start-x>S.now):[];
+  const oc=b&&b.st==='confirmed'&&S.now>=b.start;
+  return`<div class="dbar"><div class="clock"><span class="dlbl">Demo clock</span><strong>${fD(S.now)}, ${fT(S.now)}</strong></div>
+  <div><span class="dlbl">Move time forward</span><div class="dg">${[[15*M,'+15 min'],[H,'+1 hr'],[6*H,'+6 hrs'],[D,'+1 day']].map(([v,l])=>`<button class="dbtn" data-a="adv" data-x="${v}">${l}</button>`).join('')}</div></div>
+  ${js.length?`<label><span class="dlbl">Jump to, for Sara's ${fD(b.start)} session</span><select class="dsel" data-c="jump"><option value="">Choose a moment</option>${js.map(([x,l])=>`<option value="${b.start-x}">${l}</option>`).join('')}</select></label>`:''}
+  ${oc?`<div><span class="dlbl">How did Sara's session go?</span><div class="dg"><button class="dbtn alt" data-a="outcome" data-x="done">It happened</button><button class="dbtn" data-a="outcome" data-x="cl">Sara didn't show</button><button class="dbtn" data-a="outcome" data-x="th">Dr. Khan didn't show</button></div></div>`:''}
+  <label><span class="dlbl">Start from a scenario</span><select class="dsel" data-c="scen">${Object.entries(SC).map(([k,v])=>`<option value="${k}" ${S.scen===k?'selected':''}>${v[0]}</option>`).join('')}</select></label>
+  <button class="dbtn" data-a="reset" style="align-self:flex-end">Reset</button></div>`}
+const rTabs=()=>[['client','Client app'],['ther','Therapist dashboard']].map(([k,l])=>`<button role="tab" aria-selected="${S.pane===k}" class="${S.pane===k?'on':''}" data-a="pane" data-x="${k}">${l}${S.dot[k]?'<i aria-label="New update"></i>':''}</button>`).join('');
+const rLog=()=>S.log.slice(0,40).map(l=>`<li><time>${fD(l.t)}, ${fT(l.t)}</time><span class="wh ${l.who}">${{cl:'Client',th:'Therapist',sys:'System'}[l.who]}</span><div><p>${l.text}</p>${l.rule?`<small>${l.rule}</small>`:''}</div></li>`).join('');
+
+/* ---------- actions ---------- */
+const push=s=>{S.ui.st.push(s);S.ui.sheet=null};
+const A={
+  tab(x){S.ui.st=[{k:x}];S.ui.sheet=null},
+  nav(x){if(x==='ther')S.ui.st=[{k:'find'}];else if(x==='me')S.ui.st=[{k:'me'}];else S.ui.toast={text:'Home, Talk and Journal are outside this prototype.'}},
+  go(x){const [k,a,c]=x.split(':');S.ui.sheet=null;if(k==='times'){const t=c?+c:null;S.ui.cslot=t;S.ui.mode='online';S.ui.noteOpen=false;const n0=t?sod(t):(()=>{const n=nextOpen(a);return n?sod(n):null})();S.ui.cday=n0;S.ui.cm=n0?(new Date(n0).getMonth()-new Date(S.now).getMonth()+12)%12:0;push({k:'times',th:a});return}if(k==='share'||k==='pickJ'||k==='pickT'){push({k,th:a});return}if(k==='detail'){if(!a)return;S.ui.st=[{k:'mine'},{k:'detail',id:+a}];return}
+    if(k==='profile'){S.ui.pday=0;S.ui.pslot=null;if(c){const t=+c;S.ui.pday=Math.round((sod(t)-sod(S.now))/D);S.ui.pslot=t}push({k:'profile',th:a});return}
+    if(k==='resched'){const b0=byId(a);S.ui.rslot=null;S.ui.rcday=null;S.ui.rcm=0;if(b0){for(let i=0;i<42&&!S.ui.rcday;i++){const d=addD(sod(S.now),i);if(daySlots(b0.th,d).some(t=>slotState(b0.th,t,b0)==='open'&&t!==b0.start))S.ui.rcday=d}if(S.ui.rcday)S.ui.rcm=(new Date(S.ui.rcday).getMonth()-new Date(S.now).getMonth()+12)%12}push({k:'resched',id:+a});return}
+    if(k==='pay'){push({k:'pay',id:+a});return}push({k})},
+  back(){if(S.ui.st.length>1)S.ui.st.pop();S.ui.sheet=null},
+  sheet(x){S.ui.sheet=x;S.ui.more=false},more(){S.ui.more=true},noteOpen(){S.ui.noteOpen=true},accT(x){S.ui.open=S.ui.open===x?null:x},closeSheet(){S.ui.sheet=null},closeToast(){S.ui.toast=null},closeDToast(){S.dui.toast=null},
+  past(x){S.ui.past=x==='1'},
+  day(x){S.ui.pday=+x;S.ui.pslot=null},slot(x){S.ui.pslot=+x},
+  rday(x){S.ui.rday=+x;S.ui.rslot=null},rcday(x){S.ui.rcday=+x;S.ui.rslot=null},rcm(x){S.ui.rcm=Math.max(0,Math.min(1,+x))},rslot(x){S.ui.rslot=+x},
+  request(k){const t=S.ui.cslot,mode=S.ui.mode;if(!t||!mode)return;if(!S.ui.explained){push({k:'explain',th:k,t,mode});return}const b=E.request(k,t,S.ui.note.trim(),mode);S.ui.note='';S.ui.cslot=null;S.ui.noteOpen=false;openDetail(b)},
+  ack(){S.ui.ack=!S.ui.ack},
+  explainGo(){const top=S.ui.st[S.ui.st.length-1];S.ui.explained=true;const b=E.request(top.th,top.t,S.ui.note.trim(),top.mode);S.ui.note='';S.ui.cslot=null;S.ui.noteOpen=false;openDetail(b)},
+  cday(x){S.ui.cday=+x;S.ui.cslot=null},cm(x){S.ui.cm=Math.max(0,Math.min(1,+x))},
+  cslot(x){S.ui.cslot=+x;S.ui.mode='online'},
+  mode(x){S.ui.mode=x},filt(x){S.ui.filt=x},sortSet(x){S.ui.sort=x;S.ui.sheet=null},
+  fSet(x){const [g,v]=x.split(':');if(g==='g')S.ui.fg=v||null;else S.ui.fl=v||null;S.ui.sheet=null},
+  fClr(){S.ui.fg=null;S.ui.fl=null},
+  pickT1(x){const [k,g,i]=x.split(':');const o=S.ui.share[k]||(S.ui.share[k]={});o[g]=o[g]||{};o[g][i]=!o[g][i]},
+  pickDone(x){const [k,g]=x.split(':');const o=(S.ui.share[k]||{})[g]||{},n=Object.values(o).filter(Boolean).length;if(S.ui.st.length>1)S.ui.st.pop()},
+  rt(x){S.dui.rt=x},pg2(x){S.dui.pg='req';S.dui.rt=x;S.dui.modal=null},
+  withdrawGo(id){const b=byId(id);if(b.st!=='requested')return;E.close(b,'withdrawn','cl',`Sara withdrew the request for ${fDT(b.start)}. Nothing charged.`,'Policy §1');S.ui.sheet=null;if(b.th==='ak')tN(`Sara M. withdrew the request for ${fDT(b.start)}.`)},
+  pick(x){const [id,t]=x.split(':');S.ui.pick[id]=+t},
+  pickGo(id){const b=byId(id),t=S.ui.pick[id];if(!t||!b)return;if(!(b.st==='offered'?b.offer.slots:b.rq&&b.rq.slots||[]).includes(t))return;if(b.st==='offered'){E.accept(b,t);if(b.th==='ak')tN(`Sara M. picked ${fDT(t)}. Waiting for payment.`)}else if(b.rq&&b.rq.by==='th')E.moveDone(b,t,'th');else if(b.rq)E.moveDone(b,t,'cl');delete S.ui.pick[id]},
+  noneFitGo(id){const b=byId(id);S.ui.sheet=null;if(b.st==='offered'){E.close(b,'noneFit','cl',`Sara said none of ${tn(b)}'s suggested times work. Request closed, nothing charged.`,'Policy §2');if(b.th==='ak')tN('Sara M. declined your suggested times.')}else if(b.rq&&b.rq.by==='th'){E.cancelTh(b,'declined');if(b.th==='ak')tN(`Sara M. declined your new times. The session is cancelled with a full refund.`)}},
+  keepOrig(id){const b=byId(id);if(!b.rq)return;b.rq=null;log('cl',`Sara kept the original time, ${fDT(b.start)}.`,'Policy §2: the original booking stays');if(b.th==='ak')tN('Sara M. kept the original time.')},
+  payGo(id){S.ui.paying=+id;clearTimeout(payTimer);payTimer=setTimeout(()=>{const b=byId(id);S.ui.paying=null;if(b&&b.st==='accepted'&&S.now<b.payBy){E.pay(b);S.ui.st=[{k:'mine'},{k:'detail',id:b.id}];S.ui.toast={text:`Payment received. You're booked for ${fDT(b.start)}.`,id:b.id}}render()},900)},
+  cancelGo(id){const b=byId(id);if(b.st!=='confirmed')return;E.cancelCl(b);S.ui.sheet=null},
+  askMove(id){const b=byId(id);if(b.rq||b.uRes||!S.ui.rslot)return;E.askMove(b,S.ui.rslot);S.ui.st=[{k:'mine'},{k:'detail',id:b.id}]},
+  wdMove(id){const b=byId(id);if(!b.rq)return;b.rq=null;log('cl',`Sara withdrew the reschedule request. The session stays at ${fDT(b.start)}.`,'Policy §5: an unused request doesn\'t use up the reschedule');if(b.th==='ak')tN('Sara M. withdrew the reschedule request.')},
+  join(){S.ui.toast={text:'The video call is outside this prototype.'}},
+  soon(){S.ui.toast={text:'That part of the app is outside this prototype.'}},
+  pane(x){S.pane=x;S.dot[x]=0},
+  pg(x){S.dui.pg=x;S.dui.modal=null},dsoon(){S.dui.toast='This is a placeholder in the prototype.'},
+  tAccept(id){const b=byId(id);if(!(b.st==='requested'||(b.rq&&b.rq.by==='cl'&&b.rq.st==='open')))return;if(b.st==='requested')E.accept(b);else E.moveDone(b,b.rq.to,'cl');S.dui.modal=null},
+  tOffer(id){S.dui.modal={k:'offer',id:+id,picks:[],note:''}},
+  tDecline(id){S.dui.modal={k:'decline',id:+id}},
+  mDecline(){validate();if(!S.dui.modal)return;const b=byId(S.dui.modal.id);S.dui.modal=null;if(b.st==='requested'){E.close(b,'declined','th',`${tn(b)} declined ${cn(b)}'s request for ${fDT(b.start)}. Nothing charged.`,'Policy §1');if(b.who==='me')cN(`${tn(b)} couldn't take ${fDT(b.start)}. Nothing was charged.`,b.id)}else E.rejectMove(b,S.now,false)},
+  tWithdraw(id){const b=byId(id);if(b.st!=='offered'&&!b.rq)return;if(b.st==='offered'){E.close(b,'thWithdrew','th',`${tn(b)} withdrew the times offered to ${cn(b)}. The slots are free again and the request closed.`,'Policy §2');if(b.who==='me')cN(`${tn(b)} withdrew the suggested times. Nothing was charged.`,b.id)}else{const by=b.rq.by;b.rq=null;log('th',`${tn(b)} withdrew the offered times. ${cn(b)}'s session stays at ${fDT(b.start)}.`,'Policy §2');if(b.who==='me')cN(by==='th'?`${tn(b)} no longer needs to reschedule your session. It stays at ${fDT(b.start)}.`:`${tn(b)} withdrew the suggested times. Your session stays at ${fDT(b.start)}.`,b.id)}},
+  tChange(x){const [id,md]=x.split(':');S.dui.modal={k:'change',id:+id,mode:md||'move',picks:[],note:'',}},
+  mMode(x){S.dui.modal.mode=x},
+  mPick(x){const m=S.dui.modal,t=+x,i=m.picks.indexOf(t);if(i>=0)m.picks.splice(i,1);else if(m.picks.length<3)m.picks.push(t);m.picks.sort((a,b)=>a-b)},
+  mClose(){S.dui.modal=null},
+  mSend(){validate();const m=S.dui.modal;if(!m)return;const b=byId(m.id);S.dui.modal=null;if(m.k==='change'){E.thMove(b,m.picks,m.note.trim());return}
+    if(b.st==='requested'){b.st='offered';b.offer={slots:m.picks,note:m.note.trim(),at:S.now};log('th',`${tn(b)} offered ${cn(b)} ${m.picks.length} other time${m.picks.length>1?'s':''} instead of ${fDT(b.start)}.`,'Policy §2: offered times are held with no deadline');if(b.who==='me')cN(`${tn(b)} suggested other times. Pick one to continue.`,b.id)}
+    else{b.rq.st='offered';b.rq.slots=m.picks;b.rq.note=m.note.trim();log('th',`${tn(b)} offered ${cn(b)} other times for the reschedule.`,'Policy §2 and §5');if(b.who==='me')cN(`${tn(b)} suggested other times for your reschedule.`,b.id)}},
+  mCancel(){validate();const m=S.dui.modal;if(!m)return;const b=byId(m.id);S.dui.modal=null;E.cancelTh(b,'cancel',m.note.trim())},
+  relPreset(v){const n0=S.rel.n-relPreset(S.rel.preset).n;S.rel=relPreset(v);S.rel.n+=Math.max(0,n0);chkRel()},
+  adv(x){S.now+=+x;tick()},
+  jump(v){if(!v)return;S.now=Math.max(S.now,+v);tick()},
+  outcome(x){const b=focusB();if(!b||b.st!=='confirmed')return;if(x==='done')E.done(b);else if(x==='cl')E.noshowCl(b);else E.cancelTh(b,'noshow')},
+  scen(v){loadScen(v)},
+  reset(){loadScen('fresh')}
+};
+
+function validate(){const m=S.dui.modal;if(m){const b=byId(m.id),mv=b&&b.st==='confirmed'&&b.rq&&b.rq.by==='cl'&&b.rq.st==='open';
+    const ok=b&&(m.k==='change'?b.st==='confirmed'&&!b.rq&&S.now<b.start:(b.st==='requested'||mv));if(!ok)S.dui.modal=null}
+  const sh=S.ui.sheet;if(sh&&sh.includes(':')&&!sh.startsWith('rel:')&&!sh.startsWith('reviews:')){const [k,id]=sh.split(':'),b=byId(id);const ok=b&&(k==='withdraw'?b.st==='requested':k==='cancel'?b.st==='confirmed'&&!(b.rq&&b.rq.by==='th')&&S.now<b.start:k==='noneFit'?(b.st==='offered'||(b.st==='confirmed'&&b.rq&&(b.rq.by==='th'||b.rq.st==='offered'))):true);if(!ok)S.ui.sheet=null}
+  const top=S.ui.st[S.ui.st.length-1];if(top.id){const b=byId(top.id);if(!b)S.ui.st=[{k:'mine'}];else if(top.k==='pay'&&b.st!=='accepted'&&S.ui.paying!==b.id)S.ui.st=[{k:'mine'},{k:'detail',id:b.id}];else if(top.k==='resched'&&!(b.st==='confirmed'&&!b.uRes&&!b.rq&&b.start-S.now>2*H))S.ui.st=[{k:'mine'},{k:'detail',id:b.id}]}}
+function render(){validate();const pc=document.getElementById('pct'),dm=document.getElementById('dmn');const ps=pc?pc.scrollTop:0,ds=dm?dm.scrollTop:0;
+  const pk=JSON.stringify(S.ui.st[S.ui.st.length-1]),dk=S.dui.pg;
+  document.getElementById('phone').innerHTML=rPhone();document.getElementById('dash').innerHTML=rDash();document.getElementById('demo').innerHTML=rDemo();document.getElementById('log').innerHTML=rLog();document.getElementById('ptabs').innerHTML=rTabs();document.getElementById('stage').dataset.pane=S.pane;
+  if(pk===lastPk)document.getElementById('pct').scrollTop=ps;if(dk===lastDk)document.getElementById('dmn').scrollTop=ds;lastPk=pk;lastDk=dk}
+const KEEP=new Set(['rt','cday','cm','rcday','rcm','cslot','mode','filt','pickT1','rt','more','noteOpen','accT','pane','pick','slot','day','rday','rslot','ack','mPick','mMode','sheet','closeSheet','past','closeToast','closeDToast']);
+document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(!el||el.disabled)return;const fn=A[el.dataset.a];if(!fn)return;e.preventDefault();const a=el.dataset.a;
+  if(!KEEP.has(a)&&a!=='go'){S.ui.toast=null;S.dui.toast=null}
+  if(a==='go'&&el.closest('.toast'))S.ui.toast=null;
+  if(el.closest('.dash')&&!KEEP.has(a))S.dui.toast=null;
+  fn(el.dataset.x,el);render()});
+document.addEventListener('change',e=>{const el=e.target.closest('[data-c]');if(!el)return;A[el.dataset.c](el.value,el);render()});
+document.addEventListener('input',e=>{const el=e.target;if(el.dataset.i==='note')S.ui.note=el.value;if(el.dataset.i==='mnote'&&S.dui.modal)S.dui.modal.note=el.value});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(S.dui.modal)S.dui.modal=null;else if(S.ui.sheet)S.ui.sheet=null;else return;render()}});
+loadScen('fresh');render();
+}
+</script>
+</body>
+</html>

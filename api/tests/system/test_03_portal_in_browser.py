@@ -170,11 +170,12 @@ def test_therapist_portal_end_to_end(servers, world, tmp_path):
             row = page.locator("tr", has_text="Sara")
             expect(row.get_by_text("“Exam stress”")).to_be_visible()
             row.get_by_role("button", name="Accept").click()
-            assert wait_status(aid, "Confirmed", 20) == "Confirmed"
+            assert wait_status(aid, "Accepted", 20) == "Accepted"
+            live.pay(aid, sara)
 
             # ---- open the session room and join with the browser's camera
             page.get_by_role("tab", name="Upcoming").click()
-            page.locator("tr", has_text="Sara").get_by_role("button", name=re.compile("^(Join|Open)$")).click()
+            page.locator(".srow", has_text="Sara").get_by_role("button", name=re.compile("^(Join|Open)$")).click()
             expect(page).to_have_url(re.compile(f"/session/{aid}$"))
             join = page.get_by_role("button", name="Join session")
             expect(join).to_be_enabled()

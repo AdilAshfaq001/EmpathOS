@@ -1,6 +1,7 @@
 import { auth } from '../firebase'
 
-const BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+// 127.0.0.1, not localhost: Windows tries IPv6 first, which adds 200 ms to each new connection.
+const BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 
 export class ApiError extends Error {
   constructor(message, status) {

@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import {
   S,
-  canNoShow,
+  brokenText,
   dayKey,
   fmtSlot,
+  fmtSpan,
   fmtTime,
+  fmtWeight,
+  heldFor,
   isFollowUp,
   lastMonths,
   monthKey,
-  needsClosing,
+  outcome,
+  requestLists,
   sessionsByClient,
+  toAnswer,
   weekStart,
+  withDates,
 } from './appointments'
 import { colorFor, fmtBytes, initials, timeAgo, toDate } from './format'
 
@@ -41,15 +47,76 @@ describe('Pakistan-time calendar helpers (M4)', () => {
 })
 
 describe('appointment rules shown in the UI', () => {
-  const now = at('2026-12-03T12:20:00Z')
-  const inPerson = (start, status = S.CONFIRMED) => ({ id: 'x', mode: 'in_person', status, start: at(start) })
+  const now = at('2026-12-03T12:00:00Z')
+  const inH = (h) => new Date(now.getTime() + h * 3600e3)
+  const slot = (h) => ({ slotId: `s${h}`, start: inH(h), end: inH(h + 1) })
 
-  it('asks to close in-person sessions once they start, and allows no-show after the grace period', () => {
-    expect(needsClosing(inPerson('2026-12-03T12:10:00Z'), now)).toBe(true)
-    expect(needsClosing(inPerson('2026-12-03T12:30:00Z'), now)).toBe(false)
-    expect(needsClosing({ ...inPerson('2026-12-03T12:10:00Z'), mode: 'online' }, now)).toBe(false)
-    expect(canNoShow(inPerson('2026-12-03T12:10:00Z'), now)).toBe(false) // 10 min in
-    expect(canNoShow(inPerson('2026-12-03T12:05:00Z'), now)).toBe(true) // 15 min in
+  it('sorts requests by what they wait for, most urgent first, and drops what has run out', () => {
+    const rows = [
+      { id: 'p1', status: S.PENDING, start: inH(50), replyBy: inH(20) },
+      { id: 'p2', status: S.PENDING, start: inH(3), replyBy: inH(3) },
+      { id: 'late', status: S.PENDING, start: inH(50), replyBy: inH(-1) },
+      { id: 'acc', status: S.ACCEPTED, start: inH(50), payBy: inH(5) },
+      { id: 'off', status: S.OFFERED, start: inH(-1), offer: { slots: [slot(-2), slot(4)] } },
+      { id: 'gone', status: S.OFFERED, start: inH(9), offer: { slots: [slot(-2)] } },
+      { id: 'mv', status: S.CONFIRMED, start: inH(30), change: { by: 'user', state: 'asked', replyBy: inH(9), slots: [slot(60)] } },
+      { id: 'mvoff', status: S.CONFIRMED, start: inH(30), change: { by: 'user', state: 'offered', slots: [slot(60)] } },
+      { id: 'mine', status: S.READY, start: inH(1), change: { by: 'therapist', state: 'offered', slots: [slot(60)] } },
+      { id: 'plain', status: S.CONFIRMED, start: inH(30) },
+    ]
+    const l = requestLists(rows, now)
+    const ids = (k) => l[k].map((a) => a.id)
+    expect([ids('new'), ids('move'), ids('pay'), ids('offers')]).toEqual([['p2', 'p1'], ['mv'], ['acc'], ['off', 'mvoff', 'mine']])
+    expect(toAnswer(rows, now)).toBe(3)
+  })
+
+  it('adds up the advances held for sessions still to come', () => {
+    const rows = [
+      { status: S.CONFIRMED, money: { held: 3000 } },
+      { status: S.READY, money: { held: 2500 } },
+      { status: S.COMPLETED, money: { held: 0, payout: 3000 } },
+      { status: S.PENDING },
+    ]
+    expect(heldFor(rows)).toBe(5500)
+  })
+
+  it('writes broken sessions and waiting times the way the policy does', () => {
+    expect([0.25, 0.5, 1, 1.25, 2, 0].map(fmtWeight)).toEqual(['¼', '½', '1', '1¼', '2', '0'])
+    expect([brokenText(0.5), brokenText(1), brokenText(2)]).toEqual(['½ broken session', '1 broken session', '2 broken sessions'])
+    expect([50 * 3600e3, 24 * 3600e3, 5.5 * 3600e3, 8 * 60e3, 10e3].map(fmtSpan)).toEqual(['2 days 2 hrs', '1 day', '5 hrs 30 min', '8 min', '1 min'])
+  })
+
+  it('says how each booking ended: the money, the score and who was absent', () => {
+    const none = { status: S.NO_SHOW, money: { paid: 3000, refund: 3000, payout: 0 } }
+    expect(outcome({ status: S.COMPLETED, sessionNumber: 4, money: { payout: 3000 } })).toBe('Session 4 · Rs 3,000 paid to you')
+    const early = { status: S.COMPLETED, money: { held: 3000 }, earlyEnd: { state: 'asked', minutes: 20 } }
+    expect(outcome(early)).toBe('Ended 20 min early · waiting for the client to say if they agreed · Rs 3,000 held')
+    expect(heldFor([early])).toBe(3000)
+    expect(
+      outcome({ ...early, earlyEnd: { state: 'not_agreed', minutes: 20 }, money: { refund: 1200, payout: 1800 }, broken: [{ what: 'ended_early', weight: 0.5 }] }),
+    ).toBe("Ended 20 min early, and the client didn't agree · Rs 1,200 refunded, Rs 1,800 paid to you · counts as ½ broken session")
+    expect(outcome({ status: S.NO_SHOW, noShowBy: 'user', money: { payout: 3000 } })).toBe("The client didn't join · you receive Rs 3,000")
+    expect(outcome({ ...none, noShowBy: 'therapist', broken: [{ what: 'no_show', weight: 2 }] })).toBe(
+      "You didn't join · client refunded in full · counts as 2 broken sessions",
+    )
+    expect(outcome({ ...none, noShowBy: 'both' })).toBe('Nobody joined · client refunded in full · no effect on your score')
+    expect(outcome({ status: S.CANCELLED, closedReason: 'cancelled', cancelledBy: 'user', money: { payout: 1500 } })).toBe(
+      'The client cancelled · you receive Rs 1,500',
+    )
+    expect(
+      outcome({
+        status: S.CANCELLED, closedReason: 'cancelled', cancelledBy: 'therapist', cancelReason: 'Ill',
+        broken: [{ what: 'moved', weight: 0.5 }, { what: 'cancelled', weight: 1 }],
+      }),
+    ).toBe('You cancelled: Ill · client refunded in full · counts as 1 broken session')
+    expect(outcome({ status: S.CANCELLED, closedReason: 'unpaid', cancelledBy: 'system' })).toMatch(/didn't pay in time/)
+  })
+
+  it('turns timestamps inside offers into dates', () => {
+    const ts = { toDate: () => now }
+    expect(withDates({ offer: { slots: [{ slotId: 'x', start: ts }] }, note: null, fee: 5 })).toEqual({
+      offer: { slots: [{ slotId: 'x', start: now }] }, note: null, fee: 5,
+    })
   })
 
   it('counts completed sessions per client and spots follow-ups', () => {

@@ -16,6 +16,7 @@ import Settings from './pages/Settings'
 import Appointments from './pages/therapist/Appointments'
 import Dashboard from './pages/therapist/Dashboard'
 import Profile from './pages/therapist/Profile'
+import Reliability from './pages/therapist/Reliability'
 // Heavier screens (video, rich-text editor) load on first use.
 const SessionRoom = lazy(() => import('./pages/therapist/SessionRoom'))
 const Notebooks = lazy(() => import('./pages/therapist/Notebooks'))
@@ -92,6 +93,7 @@ export default function App() {
           <Route element={<Guard allow={verified} />}>
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/appointments" element={<Appointments />} />
+            <Route path="/reliability" element={<Reliability />} />
             <Route path="/session/:aid" element={<SessionRoom />} />
             <Route path="/clients" element={<Clients />} />
             <Route path="/clients/:uid" element={<Client />} />

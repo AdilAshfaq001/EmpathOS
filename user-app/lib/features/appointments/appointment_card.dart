@@ -5,9 +5,11 @@ import 'package:go_router/go_router.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../../ui/format.dart';
+import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 
-/// One appointment in a list (M10.3): who, when, how, status, and Join when open.
+/// One appointment in a list (M10.3): who, when, what it needs, and Join when
+/// open. What waits for the client has a blue edge.
 class AppointmentCard extends ConsumerWidget {
   const AppointmentCard(this.appointment, {super.key});
 
@@ -17,32 +19,65 @@ class AppointmentCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final a = appointment;
     final join = watchJoinState(ref, a);
-    return TapCard(
-      onTap: () => context.go('/appointments/${a.id}'),
-      child: Row(
-        children: [
-          InitialsAvatar(a.therapistName, size: 46),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final now = ref.watch(nowProvider).valueOrNull ?? ref.read(clockProvider)();
+    final (label, tone) = sessionStatus(a, now);
+    final waits = a.needsClient(now);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: waits ? const [BoxShadow(color: Color(0xFFDBE8F0), spreadRadius: 2)] : null,
+      ),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: waits ? const Color(0xFF9CC0D6) : AppColors.cardLine),
+        ),
+        child: InkWell(
+          onTap: () => context.go('/appointments/${a.id}'),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
               children: [
-                Text(a.therapistName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                const SizedBox(height: 3),
-                Muted('${fmtWhen(a.start)} · ${a.online ? 'Video' : 'In person'}'),
+                InitialsAvatar(a.therapistName, size: 44),
+                const SizedBox(width: 12),
+                Expanded(
+                  // The label goes under the time when there is no room next to it.
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            shortName(a.therapistName),
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
+                          ),
+                          Muted(fmtSoon(a.start, now)),
+                        ],
+                      ),
+                      if (join.canJoin && !waits)
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: () => context.go('/appointments/${a.id}/precall'),
+                          child: Text(join.kind == JoinKind.rejoin ? 'Rejoin' : 'Join'),
+                        )
+                      else
+                        Pill(label, tone: tone),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          if (join.canJoin)
-            FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 16)),
-              onPressed: () => context.go('/appointments/${a.id}/precall'),
-              child: Text(join.kind == JoinKind.rejoin ? 'Rejoin' : 'Join'),
-            )
-          else
-            StatusPill(a.status),
-        ],
+        ),
       ),
     );
   }
