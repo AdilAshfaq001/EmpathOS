@@ -124,17 +124,32 @@ class ScheduleIn(BaseModel):
 
     @model_validator(mode="after")
     def _check(self):
+        name = dict(zip(slots.DAYS, ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]))
+        # An end earlier than the start runs past midnight into the next day (slots.span).
+        spans = {d: sorted(slots.span(r.start, r.end) for r in self.weekly.get(d, [])) for d in slots.DAYS}
         for day, ranges in self.weekly.items():
             if len(ranges) > 6:
                 raise ValueError(f"At most 6 time ranges per day ({day}).")
-            spans = sorted((r.start, r.end) for r in ranges)
-            for s, e in spans:
-                mins = (int(e[:2]) * 60 + int(e[3:])) - (int(s[:2]) * 60 + int(s[3:]))
-                if mins < self.sessionMinutes:
-                    raise ValueError(f"Each range must fit at least one {self.sessionMinutes}-minute session ({day} {s} to {e}).")
-            for (s1, e1), (s2, e2) in zip(spans, spans[1:]):
+            for s, e in spans[day]:
+                if s == e:
+                    raise ValueError(f"A range can't start and end at the same time ({name[day]} {slots.clock(s)}).")
+                if e >= 1440 + 12 * 60:  # most likely AM and PM mixed up
+                    raise ValueError(f"Hours that run past midnight must end before noon ({name[day]} "
+                                     f"{slots.clock(s)} to {slots.clock(e)} the next day). Check AM and PM.")
+                if e - s < self.sessionMinutes:
+                    raise ValueError(f"Each range must fit at least one {self.sessionMinutes}-minute session "
+                                     f"({name[day]} {slots.clock(s)} to {slots.clock(e)}).")
+            for (s1, e1), (s2, e2) in zip(spans[day], spans[day][1:]):
                 if s2 < e1:
-                    raise ValueError(f"Time ranges overlap on {day} ({s1}–{e1} and {s2}–{e2}).")
+                    raise ValueError(f"Time ranges overlap on {name[day]} ({slots.clock(s1)}–{slots.clock(e1)} "
+                                     f"and {slots.clock(s2)}–{slots.clock(e2)}).")
+        # Hours that run past midnight must not overlap the next day's (Sunday runs into Monday).
+        for i, day in enumerate(slots.DAYS):
+            prev = slots.DAYS[i - 1]
+            carry = max((e - 1440 for _, e in spans[prev] if e > 1440), default=0)
+            if carry and spans[day] and spans[day][0][0] < carry:
+                raise ValueError(f"The {name[prev]} hours run until {slots.clock(carry)} on {name[day]}, "
+                                 f"so the {name[day]} hours can't start before then.")
         if len(self.timeOff) > 20:
             raise ValueError("At most 20 time-off periods.")
         return self

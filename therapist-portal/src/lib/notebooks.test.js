@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   BUILTIN_TEMPLATES,
+  allTemplates,
   cleanTemplate,
+  defaultTemplate,
+  hiddenBuiltins,
   filterNotebooks,
   findTemplate,
   followupsForPage,
@@ -15,6 +18,7 @@ import {
   searchTerms,
   sectionHints,
   snippet,
+  switchTemplate,
   templateHtml,
 } from './notebooks'
 
@@ -43,6 +47,68 @@ describe('templates', () => {
     expect(sectionHints(findTemplate('Intake', custom))).toEqual({ Concern: 'In their words' })
     expect(sectionHints(findTemplate('SOAP')).Plan).toBe('Next steps and follow-ups')
     expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual(['SOAP', 'DAP', 'Blank'])
+  })
+
+  it('lets the therapist edit or delete SOAP and DAP, but Blank always stays as it is', () => {
+    const mine = [
+      { id: 'SOAP', name: 'SOAP notes', sections: [{ heading: 'Story', hint: '' }] },
+      { id: 'DAP', name: 'DAP', sections: [], hidden: true },
+      { id: 'c1', name: 'Intake', sections: [{ heading: 'Concern', hint: '' }] },
+    ]
+    expect(allTemplates(mine).map((t) => t.name)).toEqual(['SOAP notes', 'Blank', 'Intake'])
+    expect(allTemplates([]).map((t) => t.name)).toEqual(['SOAP', 'DAP', 'Blank'])
+    // pages store the name they were made with: an edited SOAP is still found as "SOAP"
+    expect(templateHtml(findTemplate('SOAP', mine))).toBe('<h3>Story</h3><p></p>')
+    expect(findTemplate('DAP', mine)).toBeNull()
+    expect(findTemplate('Blank', mine).sections).toEqual([])
+    expect(hiddenBuiltins(mine).map((t) => t.id)).toEqual(['DAP'])
+    expect(cleanTemplate({ name: 'blank', sections: [] }, []).error).toMatch(/built-in/)
+    expect(cleanTemplate({ name: 'intake', sections: [] }, allTemplates(mine)).error).toMatch(/already have/)
+    expect(cleanTemplate({ name: 'DAP', sections: [] }, allTemplates(mine)).value.name).toBe('DAP')
+  })
+
+  it('starts session pages from the chosen default, else SOAP, else Blank', () => {
+    const mine = [{ id: 'c1', name: 'Intake', sections: [] }]
+    expect(defaultTemplate(mine, 'c1').name).toBe('Intake')
+    expect(defaultTemplate(mine, null).name).toBe('SOAP')
+    expect(defaultTemplate(mine, 'gone').name).toBe('SOAP') // a deleted default falls back
+    expect(defaultTemplate([{ id: 'SOAP', name: 'SOAP', sections: [], hidden: true }], 'SOAP').name).toBe('Blank')
+    expect(defaultTemplate([], 'Blank').name).toBe('Blank')
+  })
+
+  describe('switching a written page to another template', () => {
+    const SOAP = BUILTIN_TEMPLATES[0]
+    const DAP = BUILTIN_TEMPLATES[1]
+    const BLANK = BUILTIN_TEMPLATES[2]
+    const h = (text) => ({ type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text }] })
+    const p = (text) => (text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' })
+    const shape = (d) => d.content.map((n) => (n.type === 'heading' ? `# ${n.content[0].text}` : n.content?.[0]?.text || ''))
+
+    it('renames the headings in order and keeps the text under each', () => {
+      const page = { type: 'doc', content: [h('Subjective'), p('Slept badly'), h('Objective'), p(''), h('Assessment'), p('Anxious'), h('Plan'), p('')] }
+      expect(shape(switchTemplate(page, SOAP, DAP, [SOAP, DAP]))).toEqual(['# Data', 'Slept badly', '# Assessment', '', '# Plan', 'Anxious'])
+    })
+
+    it('adds new headings empty, and keeps extra sections only when they hold text', () => {
+      const page = { type: 'doc', content: [h('Data'), p('Said a lot'), h('Assessment'), p(''), h('Plan'), p('Diary')] }
+      const custom = { name: 'Short', sections: [{ heading: 'Notes' }] }
+      expect(shape(switchTemplate(page, DAP, custom, [DAP]))).toEqual(['# Notes', 'Said a lot', '# Plan', 'Diary'])
+      const two = { type: 'doc', content: [h('Notes'), p('x')] }
+      expect(shape(switchTemplate(two, custom, DAP, [DAP, custom]))).toEqual(['# Data', 'x', '# Assessment', '', '# Plan', ''])
+    })
+
+    it('keeps text typed on a blank page under the first heading, and leaves other headings alone', () => {
+      expect(shape(switchTemplate({ type: 'doc', content: [p('First thoughts')] }, BLANK, DAP, [DAP]))).toEqual([
+        '# Data', 'First thoughts', '# Assessment', '', '# Plan', '',
+      ])
+      const own = { type: 'doc', content: [p('Intro'), h('My own heading'), p('kept'), h('Data'), p('d')] }
+      expect(shape(switchTemplate(own, DAP, SOAP, [SOAP, DAP]))).toEqual(['Intro', '# My own heading', 'kept', '# Subjective', 'd', '# Objective', '', '# Assessment', '', '# Plan', ''])
+    })
+
+    it('switching to Blank removes empty headings only', () => {
+      const page = { type: 'doc', content: [h('Data'), p('Said a lot'), h('Assessment'), p('')] }
+      expect(shape(switchTemplate(page, DAP, BLANK, [DAP]))).toEqual(['# Data', 'Said a lot'])
+    })
   })
 
   it('validates custom templates within the same limits as the Firestore rules', () => {

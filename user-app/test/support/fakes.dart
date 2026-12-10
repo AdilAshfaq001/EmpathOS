@@ -105,6 +105,7 @@ Appointment appt(
   String cancelReason = '',
   String noShowBy = '',
   EarlyEnd? earlyEnd,
+  EndRequest? endRequest,
 }) => Appointment(
   id: id,
   userId: userId,
@@ -134,6 +135,7 @@ Appointment appt(
   cancelReason: cancelReason,
   noShowBy: noShowBy,
   earlyEnd: earlyEnd,
+  endRequest: endRequest,
 );
 
 /// The same booking in another state. Offers, an open reschedule and the money
@@ -149,6 +151,7 @@ Appointment copy(
   String? closedReason,
   String? cancelledBy,
   EarlyEnd? earlyEnd,
+  EndRequest? endRequest,
 }) => appt(
   a.id,
   start: start ?? a.start,
@@ -170,6 +173,7 @@ Appointment copy(
   cancelReason: a.cancelReason,
   noShowBy: a.noShowBy,
   earlyEnd: earlyEnd ?? a.earlyEnd,
+  endRequest: endRequest ?? a.endRequest,
 );
 
 AppNotification note(String id, String type, Map<String, dynamic> payload, {bool read = false, DateTime? at}) =>
@@ -448,14 +452,14 @@ class FakeAppointments implements AppointmentsRepository {
   }
 
   @override
-  Future<void> answerEarlyEnd(String aid, {required bool agreed}) async {
-    calls.add('early-end $aid $agreed');
+  Future<void> answerEndRequest(String aid, {required bool agreed}) async {
+    calls.add('end-answer $aid $agreed');
     _maybeFail();
-    final a = this[aid]!, e = a.earlyEnd!;
+    final a = this[aid]!;
     put(copy(
       a,
-      earlyEnd: EarlyEnd(state: agreed ? 'agreed' : 'not_agreed', minutes: e.minutes, refund: e.refund),
-      money: Money(paid: a.fee, refund: agreed ? 0 : e.refund, refundBy: testNow.add(const Duration(days: 7))),
+      status: agreed ? ApptStatus.completed : null,
+      endRequest: EndRequest(state: agreed ? 'agreed' : 'declined', until: a.endRequest?.until),
     ));
   }
 }

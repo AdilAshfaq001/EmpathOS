@@ -136,7 +136,7 @@ SPECIAL = {
     ("Hira N.", 5): "client_early", ("Usman K.", 4): "client_late", ("Mehwish A.", 3): "therapist_old",
     ("Daniyal R.", 3): "missed", ("Zainab S.", 5): "client_early", ("Zainab S.", 9): "moved",
     ("Hamza T.", 3): "therapist", ("Iqra B.", 4): "client_late", ("Iqra B.", 7): "agreed",
-    ("Hira N.", 9): "moved", ("Fahad M.", 2): "not_agreed", ("Usman K.", 8): "missed",
+    ("Hira N.", 9): "moved", ("Fahad M.", 2): "walked_out", ("Usman K.", 8): "missed",
 }
 REVIEWS = [  # client, session, stars, words
     ("Hira N.", 3, 5, "Listens first and doesn't rush. I left with two things to try."),
@@ -298,7 +298,7 @@ def past_session(w: Writes, base: dict, start: datetime, what: str) -> tuple[str
         a.update({"status": ap.NO_SHOW, "noShowBy": "user", "therapistJoinedAt": start, "endedAt": at,
                   "endedBy": "system", **payments.settle(w, ref.id, a, 0, at)})
     else:
-        early = {"agreed": 15, "not_agreed": 20, "asked": 10}.get(what, 0)
+        early = {"agreed": 15, "walked_out": 20, "client_left": 10}.get(what, 0)
         ended = end - timedelta(minutes=early)
         a.update({"status": ap.COMPLETED, "readyAt": start - 10 * timedelta(minutes=1), "startedAt": start,
                   "userJoinedAt": start, "therapistJoinedAt": start, "endedAt": ended, "endedBy": "therapist",
@@ -306,15 +306,17 @@ def past_session(w: Writes, base: dict, start: datetime, what: str) -> tuple[str
         if what == "moved":
             a.update({"previousStart": start - DAY, "movedBy": "user", "movedAt": start - 3 * DAY,
                       "userRescheduled": True})
-        if early:
+        if what == "walked_out":  # the therapist left early, the client stayed: settled at the planned end
             e = rules.early_end(start, end, ended)
-            a["earlyEnd"] = {**e, "state": what, "at": ended, "answerBy": ended + rules.EARLY_END_ANSWER,
-                             "refund": rules.split(FEE, e["percent"])[0]}
-            if what != "asked":
-                a["earlyEnd"]["answeredAt"] = ended + HOUR
-                a.update(payments.settle(w, ref.id, a, e["percent"] if what == "not_agreed" else 0, ended + HOUR))
-            if what == "not_agreed":
-                a["broken"] = [reliability.broken_item("ended_early", e["weight"], ended + HOUR, ended, start)]
+            a.update({"endedBy": "system", "therapistLeftAt": ended,
+                      "earlyEnd": {**e, "state": what, "at": ended, "refund": rules.split(FEE, e["percent"])[0]},
+                      **payments.settle(w, ref.id, a, e["percent"], end),
+                      "broken": [reliability.broken_item("ended_early", e["weight"], end, ended, start)]})
+        elif early:  # the client said yes in the call, or had left: paid in full
+            a.update({"earlyEnd": {"minutes": early, "state": what, "at": ended}, **payments.settle(w, ref.id, a, 0, ended)})
+            if what == "agreed":
+                a["endRequest"] = {"state": "agreed", "at": ended - timedelta(seconds=20), "until": ended + timedelta(seconds=40),
+                                   "answeredAt": ended}
         else:
             a.update(payments.settle(w, ref.id, a, 0, ended))
     w.set(ref, {**a, "updatedAt": a.get("settledAt") or a["endedAt"]})
@@ -414,10 +416,10 @@ def add(tid: str, name: str | None, gender: str) -> None:
             w.set(db().document(f"appointments/{aid}"), {**a, "sessionNumber": n, "updatedAt": a["endedAt"],
                                                          "notebookId": nb.notebook_id(tid, uid)})
         notebook(w, tid, uid, spec, done, at, rnd)
-    # one that ended early today or yesterday: the client hasn't said yet if they agreed
+    # one that ended early today, after the client had left the call
     base = {"userId": uids["Saad J."], "userDisplayName": "Saad J.", "therapistId": tid, "therapistName": name}
     start = (at - 4 * HOUR).astimezone(TZ).replace(minute=0, second=0, microsecond=0)
-    aid, a = past_session(w, base, start, "asked")
+    aid, a = past_session(w, base, start, "client_left")
     nid = nb.notebook_id(tid, uids["Saad J."])
     w.done()
     _, n = nb.ensure_session_page(aid, a)

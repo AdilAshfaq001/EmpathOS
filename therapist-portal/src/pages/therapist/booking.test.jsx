@@ -227,7 +227,8 @@ describe('reliability and the rules', () => {
       items: [{ what: 'no_show', weight: 2, at: '2026-12-01T10:00:00Z', start: '2026-12-01T09:00:00Z', appointmentId: 'x', client: 'Sara M.', leavesAt: '2027-03-01T10:00:00Z' }],
     })]])
     show(<Reliability />, [])
-    expect(await screen.findByText('96%')).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: /Your score is 96%/ })).toBeInTheDocument()
+    expect(screen.getAllByText('96%')).toHaveLength(2) // the big number and the marker on the bar
     expect(screen.getByText('Orange badge')).toBeInTheDocument()
     expect(screen.getByText('48 of 50 sessions kept · 2 broken sessions')).toBeInTheDocument()
     expect(screen.getByText('To the next band').previousSibling).toHaveTextContent('2.0%')
@@ -280,6 +281,26 @@ describe('reliability and the rules', () => {
     expect(calls[0].body.gender).toBe('male')
   })
 
+  it('shows the weekly hours on a card that opens the editor in a popup', async () => {
+    useSession.mockReturnValue({ therapist: therapist() })
+    show(<Profile />, [])
+    const card = screen.getByRole('button', { name: 'Weekly availability. Change your hours' })
+    expect(card).toHaveTextContent('Mon9:00 AM to 12:00 PM')
+    expect(card).toHaveTextContent('50-minute sessions · 10-minute breaks · 3 sessions a week')
+    expect(screen.getByText('Next 7 days')).toBeInTheDocument()
+    await userEvent.click(card)
+    const box = within(screen.getByRole('dialog', { name: 'Weekly availability' }))
+    await userEvent.click(box.getByRole('switch', { name: /Tuesday/ }))
+    // closing keeps the edit; Discard drops it
+    await userEvent.click(box.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(card).toHaveTextContent('Unsaved changes')
+    expect(card).toHaveTextContent('Tue')
+    await userEvent.click(card)
+    await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(card).not.toHaveTextContent('Tue')
+  })
+
   it('needs a session fee to publish', () => {
     const t = therapist()
     useSession.mockReturnValue({ therapist: { ...t, profile: { ...t.profile, sessionFee: null } } })
@@ -297,7 +318,12 @@ describe('reliability and the rules', () => {
     show(<Profile />, [])
     await userEvent.click(screen.getByRole('button', { name: 'Preview public profile' }))
     const box = within(screen.getByRole('dialog'))
-    expect(box.getByText('Keeps 98.2% of sessions')).toBeInTheDocument()
+    // like the app: whole percent, rounded down
+    expect(box.getByText('Keeps 98% of sessions')).toBeInTheDocument()
+    expect(box.getByText('4.5')).toBeInTheDocument()
+    expect(box.getByText('2 reviews from clients')).toBeInTheDocument()
+    expect(box.queryByText('Listened well')).not.toBeInTheDocument()
+    await userEvent.click(box.getByRole('button', { name: /2 reviews from clients/ }))
     expect(box.getByText('Listened well')).toBeInTheDocument()
     expect(box.getByText(/name hidden · Nov 2026/)).toBeInTheDocument()
   })

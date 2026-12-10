@@ -148,17 +148,34 @@ function serve({ join, end } = {}) {
   ])
 }
 
+const tree = (a) => (
+  <MemoryRouter initialEntries={['/session/a1']}>
+    <Routes>
+      <Route element={<Outlet context={{ appts: { rows: [a], error: '' } }} />}>
+        <Route path="/session/:aid" element={<SessionRoom />} />
+      </Route>
+    </Routes>
+  </MemoryRouter>
+)
 function renderRoom(a) {
-  const ctx = { appts: { rows: [a], error: '' } }
-  return render(
-    <MemoryRouter initialEntries={['/session/a1']}>
-      <Routes>
-        <Route element={<Outlet context={ctx} />}>
-          <Route path="/session/:aid" element={<SessionRoom />} />
-        </Route>
-      </Routes>
-    </MemoryRouter>,
-  )
+  const r = render(tree(a))
+  return { ...r, update: (b) => r.rerender(tree(b)) } // the appointment changed in Firestore
+}
+
+/** Join, with the client already in the call. */
+async function inCall(user, a) {
+  const view = renderRoom(a)
+  await user.click(await screen.findByRole('button', { name: 'Join session' }))
+  const room = lk.rooms.at(-1)
+  act(() => {
+    room.remoteParticipants.set('user-u1', { identity: 'user-u1', connectionQuality: 'good', getTrackPublication: () => undefined })
+    room.emit('participantConnected')
+  })
+  return { ...view, room }
+}
+const running = (over = {}) => {
+  const now = Date.now()
+  return appt({ status: 'In progress', start: new Date(now - 20 * min), end: new Date(now + 30 * min), startedAt: new Date(now - 20 * min), presence: { user: true, therapist: true }, ...over })
 }
 
 describe('session room (M18)', () => {
@@ -212,14 +229,74 @@ describe('session room (M18)', () => {
     expect(room.localParticipant.setMicrophoneEnabled).toHaveBeenCalledWith(false)
     expect(screen.getByRole('button', { name: 'Unmute microphone' })).toBeInTheDocument()
 
+    // Nobody can end it in the first 15 minutes (the no-show period).
+    expect(screen.getByRole('button', { name: 'End session' })).toBeDisabled()
+    expect(screen.getByText(/You can end the session from .*Sessions can't be ended in the first 15 minutes/)).toBeInTheDocument()
+    expect(calls.some((c) => c.path === '/appointments/a1/end')).toBe(false)
+  })
+
+  it('asks the client before ending early, and leaves when they say yes', async () => {
+    lk.rooms.length = 0
+    lk.camError = null
+    const until = new Date(Date.now() + 60000)
+    const calls = serve({ end: () => ({ status: 'asked', until: until.toISOString() }) })
+    const user = userEvent.setup()
+    const { update, room } = await inCall(user, running())
     await user.click(screen.getByRole('button', { name: 'End session' }))
     const dialog = screen.getByRole('dialog', { name: 'End the session?' })
-    expect(within(dialog).getByText(/will be asked if they agreed to end early/)).toHaveTextContent('counts as 1 broken session')
+    expect(within(dialog).getByText(/will be asked in the call if it's okay to end now/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/If they say yes, the session ends and you're paid in full/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Ask Sara' }))
+    expect(calls.filter((c) => c.path === '/appointments/a1/end')).toHaveLength(1)
+    expect(room.state).toBe('connected') // still in the call while Sara decides
+    update(running({ endRequest: { state: 'asked', at: new Date(), until } }))
+    expect(await screen.findByText("Waiting for Sara's answer…")).toBeInTheDocument()
+    update(running({ status: 'Completed', presence: { user: false, therapist: false }, earlyEnd: { minutes: 30, state: 'agreed' } }))
+    expect(await screen.findByText('Session ended')).toBeInTheDocument()
+    expect(screen.getByText("Sara M. agreed to end 30 min early, so you're paid in full.")).toBeInTheDocument()
+    expect(room.state).toBe('disconnected')
+  })
+
+  it('says when the client would like to continue, and when to ask again', async () => {
+    lk.rooms.length = 0
+    serve()
+    const user = userEvent.setup()
+    await inCall(user, running({ endRequest: { state: 'declined', at: new Date(), until: new Date(Date.now() + 60000), answeredAt: new Date() } }))
+    await user.click(screen.getByRole('button', { name: 'End session' }))
+    const dialog = screen.getByRole('dialog', { name: 'End the session?' })
+    expect(within(dialog).getByText('Sara would like to continue.')).toBeInTheDocument()
+    expect(within(dialog).getByText(/You can ask again at/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Ask Sara' })).toBeDisabled()
+  })
+
+  it('ends without asking once the client has been gone 5 minutes', async () => {
+    lk.rooms.length = 0
+    const calls = serve({ end: () => ({ status: 'Completed', roomClosed: true, early: 30 }) })
+    const user = userEvent.setup()
+    renderRoom(running({ presence: { user: false, therapist: false }, userLeftAt: new Date(Date.now() - 6 * min) }))
+    await user.click(await screen.findByRole('button', { name: 'Join session' }))
+    await user.click(screen.getByRole('button', { name: 'End session' }))
+    const dialog = screen.getByRole('dialog', { name: 'End the session?' })
+    expect(within(dialog).getByText(/Sara left the call 6 min ago. You can end the session now/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'End session' }))
     expect(await screen.findByText('Session ended')).toBeInTheDocument()
-    expect(screen.getByText(/It ended 49 min early/)).toBeInTheDocument()
     expect(calls.some((c) => c.path === '/appointments/a1/end')).toBe(true)
+  })
+
+  it('warns before leaving early while the client is in the call', async () => {
+    lk.rooms.length = 0
+    serve()
+    const user = userEvent.setup()
+    const { room } = await inCall(user, running())
+    await user.click(screen.getByRole('button', { name: 'Leave' }))
+    const dialog = screen.getByRole('dialog', { name: 'Leave the call?' })
+    expect(within(dialog).getByText(/it counts as walking out/)).toHaveTextContent('counts as 1 broken session')
+    await user.click(within(dialog).getByRole('button', { name: 'Stay in the call' }))
+    expect(room.state).toBe('connected')
+    await user.click(screen.getByRole('button', { name: 'Leave' }))
+    await user.click(screen.getByRole('button', { name: 'Leave anyway' }))
     expect(room.state).toBe('disconnected')
+    expect(await screen.findByText(/Rejoin before/)).toBeInTheDocument()
   })
 
   it('keeps the notebook beside the video: this session, summary and past sessions', async () => {
@@ -270,16 +347,24 @@ describe('session room (M18)', () => {
     expect(screen.queryByRole('button', { name: 'Join session' })).not.toBeInTheDocument()
   })
 
-  it('gently says when the scheduled time is up, without ending the call', async () => {
+  it('says when the time is up and when the session will end by itself', async () => {
     lk.camError = null
     serve()
     const user = userEvent.setup()
     const now = Date.now()
     renderRoom(appt({ status: 'In progress', start: new Date(now - 60 * min), end: new Date(now - 10 * min), startedAt: new Date(now - 58 * min) }))
     await user.click(await screen.findByRole('button', { name: 'Join session' }))
-    expect(await screen.findByText(/Scheduled time is up/)).toBeInTheDocument()
+    expect(await screen.findByText('Session time reached.')).toBeInTheDocument()
+    expect(screen.getByText(/The session will end automatically in 5 min/)).toBeInTheDocument()
     expect(screen.getByLabelText('Time in session')).toHaveTextContent(/^58:0\d$/)
     expect(screen.getByRole('button', { name: 'End session' })).toBeInTheDocument()
+  })
+
+  it('says when a session ended by itself at the time limit', () => {
+    serve()
+    renderRoom(appt({ status: 'Completed', endedBy: 'system' }))
+    expect(screen.getByText('This session has ended.')).toBeInTheDocument()
+    expect(screen.getByText(/ended automatically 15 minutes after the planned end/)).toBeInTheDocument()
   })
 
   it('shows ended sessions as closed, with the notes still open', async () => {

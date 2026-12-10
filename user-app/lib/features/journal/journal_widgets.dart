@@ -53,7 +53,7 @@ class JournalNoticePage extends ConsumerWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 22, color: J.blue),
+          Icon(icon, size: 22, color: J.accent),
           const SizedBox(width: 14),
           Expanded(child: Text(text, style: J.t(15.5, height: 1.45))),
         ],
@@ -111,7 +111,7 @@ class JournalNoticePage extends ConsumerWidget {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.health_and_safety_outlined, color: J.blue, size: 22),
+                        const Icon(Icons.health_and_safety_outlined, color: J.accent, size: 22),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -127,7 +127,7 @@ class JournalNoticePage extends ConsumerWidget {
                                 onPressed: () => showSafetySheet(context),
                                 style: TextButton.styleFrom(
                                   padding: EdgeInsets.zero,
-                                  foregroundColor: J.blue,
+                                  foregroundColor: J.accent,
                                   textStyle: J.t(14.5, w: FontWeight.w800),
                                 ),
                                 child: const Text('Open the Safety Hub'),

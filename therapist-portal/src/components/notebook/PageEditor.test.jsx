@@ -93,6 +93,31 @@ describe('notebook page', () => {
     expect(puts[0].template).toBe('Intake')
   })
 
+  it('keeps written text when the template changes, renaming only the headings', async () => {
+    const puts = []
+    routeApi(api, [
+      ['GET /notebooks/:nid/pages/:pid', () => sessionPage({ edited: true, rev: 1, content: '<h3>Subjective</h3><p>Slept badly</p><h3>Objective</h3><p></p><h3>Assessment</h3><p></p><h3>Plan</h3><p></p>' })],
+      ['PUT /notebooks/:nid/pages/:pid', ({ body }) => (puts.push(body), { rev: 2 })],
+    ])
+    const user = userEvent.setup()
+    render(<PageEditor nid="t1_u1" pid="a1" templates={[]} nb={nb} now={NOW} />)
+    await user.selectOptions(await screen.findByLabelText('Template'), 'DAP')
+    expect(screen.getByRole('heading', { name: 'Data' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Subjective' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { name: 'Plan' })).toHaveLength(1)
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 4000 })
+    expect(puts[0].content).toBe('<h3>Data</h3><p>Slept badly</p><h3>Assessment</h3><p></p><h3>Plan</h3><p></p>')
+    expect(puts[0].template).toBe('DAP')
+  })
+
+  it("starts a fresh session page from the therapist's default template", async () => {
+    routeApi(api, [['GET /notebooks/:nid/pages/:pid', () => sessionPage()]])
+    const custom = [{ id: 'c1', name: 'Intake', sections: [{ heading: 'Presenting concern', hint: '' }] }]
+    render(<PageEditor nid="t1_u1" pid="a1" templates={custom} defaultId="c1" nb={nb} now={NOW} />)
+    expect(await screen.findByRole('heading', { name: 'Presenting concern' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Template')).toHaveValue('Intake')
+  })
+
   it('finalizes, locks the page, and takes dated addenda', async () => {
     let page = sessionPage({ edited: true, content: '<h3>Plan</h3><p>Wind-down routine</p>', rev: 3 })
     const calls = []

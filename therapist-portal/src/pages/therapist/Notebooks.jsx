@@ -105,7 +105,7 @@ function Results({ q, entries, rows, filters, now }) {
 }
 
 export default function Notebooks() {
-  const { data, error } = useCached('notebooks', nbApi.list)
+  const { data, error, updating } = useCached('notebooks', nbApi.list)
   const rows = data?.notebooks
   const [q, setQ] = useState('')
   const [tag, setTag] = useState('')
@@ -136,6 +136,7 @@ export default function Notebooks() {
     <>
       <PageHeader
         title="Notebooks"
+        updating={updating}
         right={
           <>
             <label className="srchw">

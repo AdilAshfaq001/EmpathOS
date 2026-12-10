@@ -17,6 +17,9 @@ const IC = {
   x: 'M6 6l12 12M18 6 6 18',
   chev: 'M9 6l6 6-6 6',
   back: 'M15 6l-6 6 6 6',
+  panel: 'M4 4h16v16H4zM9 4v16',
+  grad: 'M2 9l10-5 10 5-10 5zM6 11v5c3 2.5 9 2.5 12 0v-5M22 9v5',
+  bag: 'M4 8h16v12H4zM9 8V5h6v3M4 13h16',
   down: 'M6 9l6 6 6-6',
   plus: 'M12 5v14M5 12h14',
   lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
@@ -73,16 +76,17 @@ export default function Icon({ name, size = 20, className = '' }) {
   )
 }
 
-export function Logo({ size = 32, light = false }) {
+/** The EmpathOS mark: two people whose shoulders make one heart, on a lavender tile (files/logo/). */
+export function Logo({ size = 32 }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
-      <circle cx="16" cy="20" r="12" fill={light ? '#fff' : '#3b6e8f'} opacity={light ? 0.9 : 1} />
-      <circle cx="24" cy="20" r="12" fill={light ? '#f2b98a' : '#f2a65a'} opacity=".85" />
-      <path
-        d="M20 11.1a12 12 0 0 1 0 17.8a12 12 0 0 1 0-17.8z"
-        fill={light ? '#fff' : '#2c5873'}
-        opacity={light ? 0.55 : 1}
-      />
+    <svg width={size} height={size} viewBox="0 0 256 256" aria-hidden="true">
+      <path fill="#6b5ca5" d="M68 8H188A60 60 0 0 1 248 68V188A60 60 0 0 1 188 248H68A60 60 0 0 1 8 188V68A60 60 0 0 1 68 8Z" />
+      <g transform="translate(128 132) scale(.66) translate(-128 -132)">
+        <path fill="#fff" d="M122 234L59.7 191.22A50 50 0 0 1 122 113.34Z" />
+        <path fill="#f2a65a" d="M134 234L196.3 191.22A50 50 0 0 0 134 113.34Z" />
+        <path fill="#fff" d="M63 60A29 29 0 1 0 121 60A29 29 0 1 0 63 60Z" />
+        <path fill="#f2a65a" d="M135 60A29 29 0 1 0 193 60A29 29 0 1 0 135 60Z" />
+      </g>
     </svg>
   )
 }

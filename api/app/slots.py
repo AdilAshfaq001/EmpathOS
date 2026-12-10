@@ -5,6 +5,10 @@ It is expanded into one document per bookable slot in
 therapists/{tid}/availability/{slotId} for a rolling window (28 days).
 Times are in Asia/Karachi; slots store UTC timestamps.
 
+A range whose end is earlier than its start runs past midnight: Friday
+"22:30" to "02:00" is Friday 10:30 PM until 2:00 AM on Saturday. It belongs to
+the day it starts on.
+
 Sync rules: booked slots are never touched; unbooked slots no longer in the
 pattern (or inside time off) are deleted; new ones are created.
 
@@ -40,9 +44,18 @@ def slot_booked(slot: dict | None) -> bool:
     return bool(slot.get("booked")) or slot.get("bookedBy") is not None
 
 
-def _hm(s: str) -> time:
-    h, m = s.split(":")
-    return time(int(h), int(m))
+def span(start: str, end: str) -> tuple[int, int]:
+    """A range in minutes from the start of its day; past midnight, the end is
+    above 1440. The same start and end give a zero-length span."""
+    s = int(start[:2]) * 60 + int(start[3:])
+    e = int(end[:2]) * 60 + int(end[3:])
+    return s, (e + 1440 if e < s else e)
+
+
+def clock(minutes: int) -> str:
+    """Minutes from midnight (any day) as "2:00 AM"."""
+    h, m = divmod(minutes % 1440, 60)
+    return f"{(h + 11) % 12 + 1}:{m:02d} {'PM' if h >= 12 else 'AM'}"
 
 
 def slot_id(local_start: datetime) -> str:
@@ -62,15 +75,17 @@ def desired_slots(schedule: dict, now: datetime, days: int = WINDOW_DAYS) -> dic
 
     out: dict[str, Slot] = {}
     today = now.astimezone(TZ).date()
-    for i in range(days):
+    for i in range(-1, days):  # from yesterday: its hours may run past midnight into today
         day = today + timedelta(days=i)
         if day in off:
             continue
         for rng in schedule.get("weekly", {}).get(DAYS[day.weekday()], []):
-            cur = datetime.combine(day, _hm(rng["start"]), TZ)
-            end = datetime.combine(day, _hm(rng["end"]), TZ)
+            s, e = span(rng["start"], rng["end"])
+            cur = datetime.combine(day, time(), TZ) + timedelta(minutes=s)
+            end = datetime.combine(day, time(), TZ) + timedelta(minutes=e)
             while cur + timedelta(minutes=session) <= end:
-                if cur > now:
+                # a session after midnight on a day off isn't offered either
+                if cur > now and cur.date() not in off:
                     sid = slot_id(cur)
                     out[sid] = Slot(
                         sid,

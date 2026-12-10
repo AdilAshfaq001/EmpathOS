@@ -61,6 +61,11 @@ def local_label(dt: datetime) -> str:
     return f"{d:%a} {d.day} {d:%b} · {d.strftime('%I:%M %p').lstrip('0')}"
 
 
+def local_time(dt: datetime) -> str:
+    """'5:15 PM' in Pakistan time."""
+    return dt.astimezone(TZ).strftime("%I:%M %p").lstrip("0")
+
+
 # ---------------------------------------------------------------- video attendance (section 3.15)
 def side_uid(a: dict, side: str) -> str:
     return a["userId"] if side == "user" else a["therapistId"]
@@ -236,14 +241,25 @@ def _heartbeat(at: datetime) -> tuple[datetime, datetime] | None:
     return (d["downFrom"], d["downTo"]) if d.get("downFrom") else None
 
 
+def outage_during(start: datetime, end: datetime) -> bool:
+    """Was our own server down (the ticker stopped) at some point between these times?"""
+    snap = db().collection("config").document("heartbeat").get()
+    d = (snap.to_dict() or {}) if snap.exists else {}
+    return bool(d.get("downFrom") and d["downFrom"] < end and d["downTo"] > start)
+
+
 def tick(at: datetime | None = None) -> dict:
     """Runs every minute (APScheduler, section 7.2).
     * Booking deadlines that have passed are applied (booking.py).
     * Confirmed -> Ready when the join window opens (10 minutes before).
-    * A client who didn't say whether they agreed to an early end: the fee is released.
+    * Sessions still waiting on the old after-session question about an early end are
+      settled with the therapist paid in full (that question no longer exists).
     * Open video sessions: attendance is synced from LiveKit; 15 minutes after
       the start a session without both people becomes a No-show.
-    The system never ends a session because time is up."""
+    * A session nobody ended closes by itself 15 minutes after its planned end
+      (booking_rules.AUTO_END_AFTER): status Completed, the room closed. If the therapist
+      walked out early while the client stayed, it closes at the planned end instead,
+      with the missed time refunded (booking.walked_out)."""
     from . import booking
 
     at = at or now()

@@ -89,12 +89,13 @@ describe('appointment rules shown in the UI', () => {
   it('says how each booking ended: the money, the score and who was absent', () => {
     const none = { status: S.NO_SHOW, money: { paid: 3000, refund: 3000, payout: 0 } }
     expect(outcome({ status: S.COMPLETED, sessionNumber: 4, money: { payout: 3000 } })).toBe('Session 4 · Rs 3,000 paid to you')
-    const early = { status: S.COMPLETED, money: { held: 3000 }, earlyEnd: { state: 'asked', minutes: 20 } }
-    expect(outcome(early)).toBe('Ended 20 min early · waiting for the client to say if they agreed · Rs 3,000 held')
-    expect(heldFor([early])).toBe(3000)
+    const early = { status: S.COMPLETED, money: { payout: 3000 }, earlyEnd: { state: 'agreed', minutes: 20 } }
+    expect(outcome(early)).toBe('Ended 20 min early, as the client agreed · Rs 3,000 paid to you')
+    expect(outcome({ ...early, earlyEnd: { state: 'client_left', minutes: 10 } })).toBe('Ended 10 min early, after the client left · Rs 3,000 paid to you')
+    expect(heldFor([{ status: S.COMPLETED, money: { held: 3000 } }])).toBe(0) // only upcoming sessions are held
     expect(
-      outcome({ ...early, earlyEnd: { state: 'not_agreed', minutes: 20 }, money: { refund: 1200, payout: 1800 }, broken: [{ what: 'ended_early', weight: 0.5 }] }),
-    ).toBe("Ended 20 min early, and the client didn't agree · Rs 1,200 refunded, Rs 1,800 paid to you · counts as ½ broken session")
+      outcome({ ...early, earlyEnd: { state: 'walked_out', minutes: 20 }, money: { refund: 1200, payout: 1800 }, broken: [{ what: 'ended_early', weight: 0.5 }] }),
+    ).toBe('You left 20 min early and the client stayed · Rs 1,200 refunded, Rs 1,800 paid to you · counts as ½ broken session')
     expect(outcome({ status: S.NO_SHOW, noShowBy: 'user', money: { payout: 3000 } })).toBe("The client didn't join · you receive Rs 3,000")
     expect(outcome({ ...none, noShowBy: 'therapist', broken: [{ what: 'no_show', weight: 2 }] })).toBe(
       "You didn't join · client refunded in full · counts as 2 broken sessions",

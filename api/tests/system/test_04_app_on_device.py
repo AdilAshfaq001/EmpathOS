@@ -307,16 +307,24 @@ def test_app_books_and_holds_a_video_session(live, device, backend):
 
         assert wait_status(aid, "In progress", 60, poke=presence) == "In progress"
 
-        # ---- the therapist ends it; the room closes and the app asks for a rating
+        # ---- the therapist wants to end early. The first 15 minutes can't be ended, so the session is moved
+        # to have started 20 minutes ago; then the app asks the client in the call, the client says yes,
+        # the room closes and the app asks for a rating
         r = live.api.post(f"/appointments/{aid}/end", headers=t.h)
-        assert r.status_code == 200, r.text
-        assert peer.disconnected.wait(30), "the room didn't close"
+        assert r.status_code == 409 and "first 15 minutes" in r.text, r.text
+        now = datetime.now(timezone.utc)
+        db().document(f"appointments/{aid}").update({"start": now - timedelta(minutes=20), "end": now + timedelta(minutes=30)})
+        r = live.api.post(f"/appointments/{aid}/end", headers=t.h)
+        assert r.status_code == 200 and r.json()["status"] == "asked", r.text
+        run.wait("end-asked", 2 * 60)
+        assert peer.disconnected.wait(60), "the room didn't close after the client said yes"
         run.wait("rating", 3 * 60)
         run.wait("rated", 2 * 60)
         run.wait("notifications", 2 * 60)
         assert run.proc.wait(5 * 60) == 0, run.tail()
         done = live.appt(aid)
         assert done["status"] == "Completed" and done["rating"] == 5, done
+        assert done["endRequest"]["state"] == "agreed" and done["earlyEnd"]["state"] == "agreed", done
         assert done["money"]["payout"] == done["fee"], done["money"]
         reviews = [r.to_dict() for r in db().collection(f"therapists/{t.uid}/reviews").stream()]
         assert [(r["stars"], r["text"]) for r in reviews] == [(5, "Listened with care.")], reviews

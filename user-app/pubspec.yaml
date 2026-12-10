@@ -85,6 +85,8 @@ flutter:
   assets:
     # Nunito (SIL OFL 1.1, see assets/fonts/OFL.txt): the journal's typeface, also embedded in exported PDFs.
     - assets/fonts/
+    # The EmpathOS logo (made from files/logo/empathos-tile.svg).
+    - assets/brand/
 
   fonts:
     - family: Nunito

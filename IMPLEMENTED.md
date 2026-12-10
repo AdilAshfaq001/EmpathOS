@@ -32,7 +32,10 @@ backend, and the Firestore rules block it from the apps.
 - **Therapists and admins:** email and password, then a verified email, then **two-factor authentication** with an
   authenticator app (6-digit code).
   - 10 single-use **backup codes** replace SMS, because SMS isn't free.
-  - After 5 wrong codes, sign-in is locked for 5 minutes.
+  - After 5 wrong codes, two-step sign-in is paused for 5 minutes. The last 3 tries say how many are left, and a backup
+    code that was already used says so.
+  - After 5 wrong passwords for an email, the portal pauses sign-in for that email for 5 minutes in that browser.
+    Firebase also slows down repeated wrong passwords on its side.
   - Only a correct code makes the backend add an `mfa: true` mark to the session. Both the API and the Firestore
     rules require that mark for therapists and admins.
 - **Account settings** (portal):
@@ -82,7 +85,8 @@ backend, and the Firestore rules block it from the apps.
   - uploads: CNIC front and back, a selfie, and certificates.
 - **Status page:** "We're checking your documents". It then shows the result:
   - Verified;
-  - Needs more information, with the admin's reason, and the therapist can send again;
+  - Needs more information: the Verification tab shows the admin's reason with the credentials form under it
+    (earlier answers and uploads kept), so the therapist updates and sends it again without leaving the portal;
   - Rejected.
 
 ### 3.2 Admin console
@@ -105,8 +109,12 @@ backend, and the Firestore rules block it from the apps.
 ### 3.3 Profile and availability
 - **Public profile:** title, gender (or "Prefer not to say"), about, specialties, languages, years of experience, city, one session length and one fee
   (required). A preview shows "How clients see your profile".
-- **Weekly availability:**
+- **Weekly availability:** a card shows the hours for each day and opens the editor in a popup; "Next 7 days" shows the
+  slots below it.
   - time ranges for each weekday, with an AM/PM switch, plus time-off dates;
+  - night hours can run past midnight (Friday 10:30 PM to 2:00 AM is marked "next day"). They belong to the day they
+    start on, must end before noon (so a mixed-up AM and PM is caught), and can't overlap the next day's hours. A day
+    off also removes the night hours that would run into it;
   - the hours of any day can be copied to any other days, the weekdays or the weekend;
   - the backend turns them into individual bookable slots for the next **28 days** (Pakistan time);
   - this window moves forward every night.
@@ -144,7 +152,9 @@ backend, and the Firestore rules block it from the apps.
 | Reschedule refused or unanswered | The refund rate from when they asked stays for 2 hours |
 | Cancelling after an accepted reschedule | Never more than the rate when they asked, so 50% at most if that was under 24 hours before |
 | Therapist cancels or misses it | 100% back; counts as 0.25, 0.5 or 1 broken session by how late it was, and 2 for a no-show |
-| Therapist ends more than 5 minutes early | The client is asked if they agreed, and the payment is held. Yes, or no answer in 24 hours: the therapist is paid in full. No: the fee for the missed time goes back, and it counts as 0.5 broken session, or 1 if more than half was missed |
+| Therapist wants to end early | Not in the first 15 minutes (the no-show period). After that, a client in the call is asked in the call; it ends only if they say yes (no answer in 1 minute counts as no, and the therapist can ask again after 2 minutes). A client who has been gone 5 minutes isn't asked. In the last 5 minutes it ends straight away. Ended this way, the therapist is paid in full |
+| Therapist leaves more than 5 minutes early without ending, and the client stays at least 5 minutes | Settled at the planned end: the fee for the missed time goes back, and it counts as 0.5 broken session, or 1 if more than half was missed. Nothing changes if our server was down |
+| Nobody presses End | The session ends by itself 15 minutes after the scheduled end; the portal warns the therapist at the scheduled end |
 | Nobody joins, or our server was down | 100% back; doesn't count |
 | Score | Share of sessions kept in the last 90 days, shown after 10 sessions |
 | Suspension | Score under 90 with at least 3 broken sessions: no new bookings for 1 month, then 3 months, 1 year, permanent |
@@ -153,8 +163,8 @@ backend, and the Firestore rules block it from the apps.
   change, so nothing is recorded twice.
 - **Automatic jobs on the backend:**
   - every minute: sessions become **Ready** 10 minutes before the start; requests, offers and payments past their
-    deadline close and free their times; sessions nobody, or only one person, joined become a **No-show**; money is paid
-    out;
+    deadline close and free their times; sessions nobody, or only one person, joined become a **No-show**; sessions nobody ended close 15 minutes after
+    the scheduled end; money is paid out;
   - every 5 minutes: in-app **reminders** to both people, about 24 hours and 15 minutes before;
   - every night: scores are updated.
 
@@ -169,8 +179,9 @@ backend, and the Firestore rules block it from the apps.
   - LiveKit Cloud doesn't enforce the limit itself, so the backend removes anyone unexpected.
 - **Attendance** comes from LiveKit, never from the apps: signed webhooks, plus regular polling, so it works without
   a public URL. The room shows a "Time in session" timer.
-- **Ending:** only the therapist ends a session. The status becomes Completed and the room closes. Ending early shows a
-  warning first (see the booking rules).
+- **Ending:** only the therapist ends a session. The status becomes Completed and the room closes. End is off in the
+  first 15 minutes. Ending early asks the client first and shows "Waiting for Sara's answer…"; Leave warns when leaving
+  early would count as walking out (see the booking rules).
 - **Layout:** the room fits the window, so Join is always in view and only the notes scroll. The client's whole picture is
   shown, whatever the shape of their screen.
 - **Notes during the call:** the session's notebook page is open beside the video.
@@ -189,7 +200,10 @@ backend, and the Firestore rules block it from the apps.
 - **Pinned summary:** written only by the therapist, with its own version history.
 - **Follow-ups:** the therapist adds them, ticks them off or deletes them. Open follow-ups are carried onto the next
   session page.
-- **Templates:** the therapist's own page templates; they can create, rename and reorder them.
+- **Templates:** the therapist's own page templates; they can create, rename and reorder them. SOAP and DAP can also
+  be edited (with a reset to the original) or deleted (and brought back). Only Blank is fixed. Any template can be set
+  as the default that new session pages start from (`settings/notebook`). Switching the template on a page renames the
+  headings in order and keeps the text under each one.
 - **Search** across all notes. The text is decrypted for the signed-in therapist and searched in the browser.
 
 ### 3.7 Clients and shared records
@@ -254,8 +268,10 @@ Tested on a Samsung Galaxy Tab (Android 14), with the `Pixel_4` emulator as a fa
 - **Video call** (LiveKit):
   - mute, camera on and off, switch camera, and leave;
   - a **Safety** button offering Rescue 1122 and Police 15.
-- **Ended early:** the app asks if the client agreed. "No" shows the refund before they confirm. The question also waits
-  in My sessions for 24 hours.
+- **Ending early:** when the therapist asks to end early, the call shows "… would like to end the session now. Is that
+  okay?" with "Yes, end it" and "No, continue", and the seconds left. Nothing is asked after the session. A walk-out
+  refund shows on the session page and in a notification.
+- **Get ready:** the camera preview has the camera's shape and shows the whole picture.
 - **Review** after the session: 1 to 5 stars and optional text (500 characters), once, and it can be skipped. The client
   is told it will be public, without their name.
 
@@ -347,8 +363,8 @@ mockups: a warm paper background, white cards, Nunito type, a steel-blue accent 
 - **Deleting** (after a confirmation) removes the entry, its photos and its topics, and stops every share of it, in
   one write that also works offline (FR7.7).
 - **AI topics** (Gemini): after an entry uploads, the backend finds its **stressors** and **events** from the text and
-  the photos. They are plain words (a filter removes clinical terms), shown in Insights and to a therapist on shared
-  entries. Gemini is asked only if the client accepted the privacy notice; a check every 5 minutes picks up entries
+  the photos. They are plain words (a filter removes clinical terms), shown in Insights. A therapist sees only the life
+  events on shared entries (the portal no longer shows stressors). Gemini is asked only if the client accepted the privacy notice; a check every 5 minutes picks up entries
   saved offline.
 - **Sharing** (section 3.13): an entry is shared with every therapist who has accepted the client; stopping removes
   the therapist's access at once. The therapist sees the formatting and the photos.
@@ -423,8 +439,8 @@ The rules are deployed to project `empathos-b9b6e`. In short:
 
 | Suite | Tests | What it covers |
 |---|---|---|
-| Backend unit (`api/tests/unit`) | 251 passing | Every route, with in-memory Firestore, Auth, LiveKit and Gemini fakes |
-| Portal unit (Vitest) | 123 passing | Components and pages, with the API mocked |
+| Backend unit (`api/tests/unit`) | 261 passing | Every route, with in-memory Firestore, Auth, LiveKit and Gemini fakes |
+| Portal unit (Vitest) | 154 passing | Components and pages, with the API mocked |
 | App unit and widget (`flutter test`) | 250 passing | Models, repositories, speech text clean-up, and every booking, call and journal screen |
 | Live system tests (`api/tests/system`) | 6 suites | The whole system against the real Firebase project, LiveKit and Gemini |
 

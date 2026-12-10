@@ -5,15 +5,12 @@ import 'package:go_router/go_router.dart';
 import '../../data/api.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
-import '../../ui/format.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
-import '../appointments/change_sheets.dart';
 import '../therapists/therapist_bits.dart';
 
 /// Review after a completed session (A19): stars and, if the client likes, a
-/// few words. Optional, once, and public without their name. If the therapist
-/// ended the session early, it first asks whether that was fine.
+/// few words. Optional, once, and public without their name.
 class RatingScreen extends ConsumerStatefulWidget {
   const RatingScreen({super.key, required this.appointmentId});
 
@@ -56,64 +53,9 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
     }
   }
 
-  Future<void> _answer(Appointment a, {required bool agreed}) async {
-    if (!agreed) {
-      final ok = await confirmSheet(
-        context,
-        title: "You didn't agree to end early?",
-        text: "We'll refund ${fmtFee(a.earlyEnd!.refund)} for the time you missed, and it lowers "
-            "${shortName(a.therapistName)}'s sessions kept score. They'll be told. You can't change this later.",
-        keep: 'Go back',
-        go: "I didn't agree",
-      );
-      if (!ok || !mounted) return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await ref.read(appointmentsRepoProvider).answerEarlyEnd(a.id, agreed: agreed);
-      if (!mounted) return;
-      showMessage(context, agreed ? 'Thanks for telling us.' : '${fmtFee(a.earlyEnd!.refund)} is being refunded.');
-    } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Widget _earlyEnd(Appointment a, DateTime now) {
-    final e = a.earlyEnd!;
-    return AppPage(
-      leading: IconButton(tooltip: 'Close', icon: const AppIcon(Ic.close), onPressed: _done),
-      maxWidth: 520,
-      bottom: Foot([
-        FilledButton(onPressed: _busy ? null : () => _answer(a, agreed: true), child: const Text('Yes, I agreed')),
-        OutlinedButton(onPressed: _busy ? null : () => _answer(a, agreed: false), child: const Text("No, I didn't")),
-      ]),
-      children: [
-        const SizedBox(height: 12),
-        Center(child: InitialsAvatar(a.therapistName, size: 76)),
-        const SizedBox(height: 18),
-        PageTitle('Your session ended ${e.minutes} min early', align: TextAlign.center),
-        const SizedBox(height: 8),
-        const Para('Did you agree to end it early?', align: TextAlign.center),
-        const SizedBox(height: 20),
-        Notice(
-          "If you didn't, you get ${fmtFee(e.refund)} back for the time you missed."
-          "${e.answerBy == null ? '' : " If you don't answer by ${fmtAt(e.answerBy!, now)}, we'll take it as a yes."}",
-        ),
-        if (_error != null) ...[const SizedBox(height: 16), Notice(_error!, icon: Ic.alert, tone: Tone.danger)],
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final a = ref.watch(appointmentProvider(widget.appointmentId)).valueOrNull;
-    final now = ref.watch(nowProvider).valueOrNull ?? ref.read(clockProvider)();
-    if (a != null && a.asksEarlyEnd(now)) return _earlyEnd(a, now);
     final name = a?.therapistName ?? 'your therapist';
     final rated = a?.rating != null;
     final notYet = a != null && a.status != ApptStatus.completed;

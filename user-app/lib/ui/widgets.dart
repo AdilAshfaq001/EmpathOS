@@ -236,7 +236,6 @@ class Pill extends StatelessWidget {
     ApptStatus.confirmed || ApptStatus.ready when a.hasLockedRate(now) => ('Decide by ${fmtTime(a.lockedUntil!)}', Tone.fresh),
     ApptStatus.confirmed || ApptStatus.ready => (a.previousStart == null ? 'Booked' : 'Rescheduled', Tone.ok),
     ApptStatus.inProgress => ('In session', Tone.ok),
-    ApptStatus.completed when a.asksEarlyEnd(now) => ('Ended early', Tone.fresh),
     ApptStatus.completed => ('Completed', Tone.muted),
     ApptStatus.noShow => a.noShowBy == 'therapist' ? ("Therapist didn't join", Tone.danger) : ('Missed', Tone.muted),
     ApptStatus.rejected => ('Not accepted', Tone.muted),

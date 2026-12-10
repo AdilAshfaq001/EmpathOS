@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app import appointments as ap
-from app import booking, reliability
+from app import booking, reliability, video
 from app import booking_rules as rules
 
 H, M, D = timedelta(hours=1), timedelta(minutes=1), timedelta(days=1)
@@ -646,59 +646,32 @@ def test_money_is_released_when_the_session_ends(flow):
     assert f.a()["money"]["payout"] == 3000 and f.ledger() == {"advance": 3000, "payout": 3000}
 
 
-def test_money_is_released_a_day_later_if_nobody_ends_it(flow):
+def test_a_session_nobody_ends_closes_15_minutes_after_its_end(flow):
     f = flow.book(5 * H)
     _hold_session(f)
-    f.c.go(f.a()["end"] + 24 * H - M)
+    end = f.a()["end"]
+    f.c.go(end + 15 * M - M)
     ap.tick(f.c.at)
-    assert f.ledger() == {"advance": 3000}
+    assert f.a()["status"] == "In progress" and f.ledger() == {"advance": 3000}
     f.c.go(minutes=1)
     ap.tick(f.c.at)
-    assert f.a()["status"] == "In progress" and f.ledger() == {"advance": 3000, "payout": 3000}
-    f.t("end")
-    assert f.a()["status"] == "Completed" and f.ledger() == {"advance": 3000, "payout": 3000}
-
-
-def _end_early(f, minutes):
-    f.book(5 * H)
-    _hold_session(f)
-    f.c.go(f.a()["end"] - minutes * M)
-    r = f.t("end")
-    assert r["early"] == minutes and f.told(f.uid, "session_ended")[-1]["early"] == minutes
-    assert f.a()["status"] == "Completed" and f.ledger() == {"advance": 3000}  # held until the client answers
-    return f
-
-
-@pytest.mark.parametrize("minutes, refund, weight", [(6, 360, 0.5), (7, 420, 0.5), (25, 1500, 0.5), (26, 1560, 1.0), (49, 2940, 1.0)])
-def test_ending_early_without_the_client_agreeing(flow, minutes, refund, weight):
-    f = _end_early(flow, minutes)
-    assert f.a()["earlyEnd"]["refund"] == refund
-    assert f.w.post(f.ttok, f"/appointments/{f.aid}/early-end", agreed=True).status_code == 403
-    assert f.u("early-end", agreed=False) == {"state": "not_agreed", "refund": refund}
     a = f.a()
-    assert (a["money"]["refund"], a["money"]["payout"], a["money"]["held"]) == (refund, 3000 - refund, 0)
-    assert [(b["what"], b["weight"]) for b in a["broken"]] == [("ended_early", weight)]
-    assert _profile(f)["reliability"]["broken"] == weight
-    assert f.told(f.tid, "early_end_not_agreed")[0]["amount"] == 3000 - refund
-    f.no(f.utok, "early-end", agreed=True)  # once only
+    assert (a["status"], a["endedBy"], a["endedAt"]) == ("Completed", "system", end + 15 * M)
+    assert a["presence"] == {"user": False, "therapist": False} and a.get("earlyEnd") is None
+    assert f.ledger() == {"advance": 3000, "payout": 3000} and a["broken"] == []
+    assert video.room_name(f.aid) not in f.w.lk.rooms  # everyone is taken out of the call
+    assert f.told(f.uid, "session_ended")[-1]["early"] is None
+    assert f.told(f.tid, "payout_released")[-1]["amount"] == 3000
+    assert f.w.post(f.ttok, f"/appointments/{f.aid}/end").status_code == 409  # already over
 
 
-def test_ending_early_together_costs_nothing(flow):
-    f = _end_early(flow, 20)
-    f.u("early-end", agreed=True)
-    assert f.a()["money"]["payout"] == 3000 and f.a()["broken"] == [] and f.a()["earlyEnd"]["state"] == "agreed"
-
-
-def test_no_answer_about_an_early_end_pays_the_therapist(flow):
-    f = _end_early(flow, 20)
-    f.c.go(hours=24, minutes=-1)
+def test_a_late_tick_still_ends_at_the_limit(flow):
+    f = flow.book(5 * H)
+    _hold_session(f)
+    end = f.a()["end"]
+    f.c.go(end + 2 * H)  # the ticker was down for a while
     ap.tick(f.c.at)
-    assert f.ledger() == {"advance": 3000}
-    f.c.go(minutes=1)
-    ap.tick(f.c.at)
-    assert f.ledger() == {"advance": 3000, "payout": 3000} and f.a()["earlyEnd"]["state"] == "no_answer"
-    assert f.a()["broken"] == []
-    f.no(f.utok, "early-end", agreed=False)
+    assert (f.a()["status"], f.a()["endedAt"]) == ("Completed", end + 15 * M)
 
 
 def _leave(f, side):
@@ -706,23 +679,164 @@ def _leave(f, side):
     f.t("presence")
 
 
-@pytest.mark.parametrize("first, asked", [("therapist", True), ("user", False)])
-def test_leaving_early_without_pressing_end(flow, first, asked):
+def _back(f, side):
+    f.w.lk.connect(f.aid, f"{side}-{f.uid if side == 'user' else f.tid}")
+    f.t("presence")
+
+
+# ------------------------------------------------------------ ending early (DEVIATIONS.md, Booking)
+def test_nobody_can_end_in_the_first_15_minutes(flow):
     f = flow.book(5 * H)
     _hold_session(f)
-    f.c.go(f.a()["end"] - 30 * M)
-    _leave(f, first)
+    f.c.go(f.a()["start"] + 14 * M)
+    assert "can't be ended in the first 15 minutes" in f.no(f.ttok, "end")
+    assert f.a()["status"] == "In progress" and not f.a().get("endRequest")
+
+
+def test_ending_early_asks_the_client_in_the_call_and_yes_ends_it(flow):
+    f = flow.book(5 * H)
+    _hold_session(f)
+    f.c.go(f.a()["start"] + 20 * M)
+    r = f.t("end")
+    assert r["status"] == "asked" and f.a()["status"] == "In progress"
+    assert f.a()["endRequest"] == {"state": "asked", "at": f.c.at, "until": f.c.at + M}
+    f.c.go(seconds=20)
+    assert f.t("end")["status"] == "asked" and f.a()["endRequest"]["at"] == f.c.at - timedelta(seconds=20)  # same question
+    assert f.w.post(f.ttok, f"/appointments/{f.aid}/end-answer", agreed=True).status_code == 403
+    assert f.u("end-answer", agreed=True) == {"state": "agreed", "status": "Completed"}
+    a = f.a()
+    assert (a["status"], a["endedBy"], a["endRequest"]["state"]) == ("Completed", "therapist", "agreed")
+    assert a["earlyEnd"] == {"minutes": 30, "state": "agreed", "at": f.c.at}
+    assert f.ledger() == {"advance": 3000, "payout": 3000} and a["broken"] == []  # nothing to claim later
+    assert video.room_name(f.aid) not in f.w.lk.rooms
+    assert [n["early"] for n in f.told(f.uid, "session_ended")] == [None]  # "How did it go?", as any other end
+    f.no(f.utok, "end-answer", agreed=False)  # once only
+
+
+def test_no_or_no_answer_keeps_the_session_going(flow):
+    f = flow.book(5 * H)
+    _hold_session(f)
+    f.c.go(f.a()["start"] + 20 * M)
+    f.t("end")
+    assert f.u("end-answer", agreed=False) == {"state": "declined"}
+    assert f.a()["status"] == "In progress" and f.ledger() == {"advance": 3000}
+    assert "would like to continue. You can ask again at" in f.no(f.ttok, "end")
     f.c.go(minutes=2)
-    _leave(f, "user" if first == "therapist" else "therapist")
-    f.c.go(f.a()["end"] + 24 * H)
+    assert f.t("end")["status"] == "asked"  # asking again after 2 minutes
+    f.c.go(minutes=1, seconds=16)  # no answer in time counts as no
+    assert "has closed" in f.no(f.utok, "end-answer", agreed=True)
+    assert "didn't answer" in f.no(f.ttok, "end")
+    f.c.go(minutes=2)
+    assert f.t("end")["status"] == "asked"
+    f.c.go(seconds=70)  # an answer sent just as time ran out still counts
+    assert f.u("end-answer", agreed=True)["state"] == "agreed"
+
+
+def test_ending_after_the_client_has_been_gone_5_minutes(flow):
+    f = flow.book(5 * H)
+    _hold_session(f)
+    f.c.go(f.a()["start"] + 20 * M)
+    _leave(f, "user")
+    f.c.go(minutes=4)
+    assert "left the call at" in f.no(f.ttok, "end")
+    f.c.go(minutes=1)
+    r = f.t("end")
+    assert r["status"] == "Completed" and r["early"] == 25
+    a = f.a()
+    assert a["earlyEnd"]["state"] == "client_left" and a["broken"] == []
+    assert f.ledger() == {"advance": 3000, "payout": 3000}
+
+
+def test_a_dropped_connection_that_comes_back_is_still_asked(flow):
+    f = flow.book(5 * H)
+    _hold_session(f)
+    f.c.go(f.a()["start"] + 20 * M)
+    _leave(f, "user")
+    f.c.go(minutes=1)
+    _back(f, "user")
+    f.c.go(minutes=5)
+    assert f.t("end")["status"] == "asked"
+
+
+def test_ending_early_waits_when_the_video_service_cant_be_reached(flow):
+    f = flow.book(5 * H)
+    _hold_session(f)
+    f.c.go(f.a()["start"] + 20 * M)
+    f.w.lk.fail = True
+    assert "can't check who is in the call" in f.no(f.ttok, "end")
+    f.c.go(f.a()["end"] - 4 * M)  # near the end it doesn't matter who is there
+    assert f.t("end")["status"] == "Completed"
+
+
+@pytest.mark.parametrize("missed, refund, weight", [(20, 1200, 0.5), (40, 2400, 1.0)])
+def test_walking_out_refunds_the_missed_time(flow, missed, refund, weight):
+    f = flow.book(5 * H)
+    _hold_session(f)
+    end = f.a()["end"]
+    f.c.go(end - missed * M)
+    left = f.c.at
+    _leave(f, "therapist")
+    f.c.go(end - M)
+    ap.tick(f.c.at)
+    assert f.a()["status"] == "In progress"  # settled at the planned end
+    f.c.go(end)
     ap.tick(f.c.at)
     a = f.a()
-    if asked:  # it's the therapist's leaving that counts
-        assert a["status"] == "Completed" and a["earlyEnd"]["minutes"] == 30 and f.ledger() == {"advance": 3000}
-        f.u("early-end", agreed=False)
-        assert f.a()["money"]["refund"] == 1800
+    assert (a["status"], a["endedAt"], a["earlyEnd"]["state"]) == ("Completed", left, "walked_out")
+    assert (a["money"]["refund"], a["money"]["payout"]) == (refund, 3000 - refund)
+    assert [(b["what"], b["weight"]) for b in a["broken"]] == [("ended_early", weight)]
+    assert _profile(f)["reliability"]["broken"] == weight
+    told = f.told(f.uid, "session_ended")[-1]
+    assert (told["early"], told["refund"]) == (missed, refund)
+    assert f.told(f.tid, "walked_out")[-1]["amount"] == 3000 - refund
+
+
+@pytest.mark.parametrize("what", ["back_in_3", "client_left_1_min_later", "client_left_first"])
+def test_leaving_that_isnt_a_walk_out(flow, what):
+    f = flow.book(5 * H)
+    _hold_session(f)
+    end = f.a()["end"]
+    f.c.go(end - 30 * M)
+    if what == "client_left_first":
+        _leave(f, "user")
+        f.c.go(minutes=2)
+        _leave(f, "therapist")
     else:
-        assert a["status"] == "In progress" and f.ledger() == {"advance": 3000, "payout": 3000}
+        _leave(f, "therapist")
+        f.c.go(minutes=3 if what == "back_in_3" else 1)
+        _back(f, "therapist") if what == "back_in_3" else _leave(f, "user")
+    f.c.go(end + 15 * M)
+    ap.tick(f.c.at)
+    a = f.a()
+    assert a["status"] == "Completed" and a.get("earlyEnd") is None and a["broken"] == []
+    assert f.ledger() == {"advance": 3000, "payout": 3000}
+
+
+def test_a_walk_out_during_our_own_outage_costs_nobody(flow):
+    f = flow.book(5 * H)
+    _hold_session(f)
+    end = f.a()["end"]
+    f.c.go(end - 20 * M)
+    _leave(f, "therapist")
+    f.w.db.document("config/heartbeat").set({"at": end, "downFrom": end - 15 * M, "downTo": end - 5 * M})
+    f.c.go(end)
+    ap.tick(f.c.at)
+    a = f.a()
+    assert a["status"] == "Completed" and a.get("earlyEnd") is None and a["broken"] == []
+    assert f.ledger() == {"advance": 3000, "payout": 3000}
+
+
+def test_the_old_after_session_question_is_settled_in_full(flow):
+    f = flow.book(5 * H)
+    _hold_session(f)
+    f.c.go(f.a()["end"])
+    f.t("end")
+    f.w.db.document(f"appointments/{f.aid}").update(
+        {"earlyEnd": {"minutes": 20, "state": "asked", "answerBy": f.c.at + D}, "settledAt": None,
+         "money": {"paid": 3000, "refund": 0, "payout": 0, "held": 3000}})
+    ap.tick(f.c.at)
+    a = f.a()
+    assert a["earlyEnd"]["state"] == "settled" and a["money"]["payout"] == 3000 and a["broken"] == []
 
 
 def test_coming_back_after_leaving_counts(flow):
@@ -731,8 +845,7 @@ def test_coming_back_after_leaving_counts(flow):
     f.c.go(f.a()["end"] - 30 * M)
     _leave(f, "therapist")
     f.c.go(minutes=3)
-    f.w.lk.connect(f.aid, f"therapist-{f.tid}")
-    f.t("presence")
+    _back(f, "therapist")
     f.c.go(f.a()["end"])
     assert f.t("end")["early"] is None
 

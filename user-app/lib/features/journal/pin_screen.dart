@@ -240,8 +240,8 @@ class _PinScreenState extends ConsumerState<PinScreen> {
             Container(
               width: 64,
               height: 64,
-              decoration: BoxDecoration(color: J.blueTint, borderRadius: BorderRadius.circular(20)),
-              child: const Icon(Icons.lock_outline, color: J.blueDark, size: 28),
+              decoration: BoxDecoration(color: J.accentTint, borderRadius: BorderRadius.circular(20)),
+              child: const Icon(Icons.lock_outline, color: J.accentDark, size: 28),
             ),
             const SizedBox(height: 20),
             Text(
@@ -272,8 +272,8 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                       height: 18,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: i < _pin.length ? J.blue : Colors.transparent,
-                        border: Border.all(color: i < _pin.length ? J.blue : J.faint, width: 2),
+                        color: i < _pin.length ? J.accent : Colors.transparent,
+                        border: Border.all(color: i < _pin.length ? J.accent : J.faint, width: 2),
                       ),
                     ),
                 ],
@@ -300,7 +300,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
               TextButton(
                 onPressed: _forgot,
                 style: TextButton.styleFrom(
-                  foregroundColor: J.blueDark,
+                  foregroundColor: J.accentDark,
                   textStyle: J.t(16, w: FontWeight.w800),
                 ),
                 child: const Text('Forgot PIN?', style: TextStyle(decoration: TextDecoration.underline)),
@@ -354,7 +354,7 @@ class _Keypad extends StatelessWidget {
                   plain: true,
                   child: Text(
                     'Next',
-                    style: J.t(17, w: FontWeight.w800, c: onNext == null ? J.faint : J.blue),
+                    style: J.t(17, w: FontWeight.w800, c: onNext == null ? J.faint : J.accent),
                   ),
                 )
               : const SizedBox(width: 64 + 2 * 20),

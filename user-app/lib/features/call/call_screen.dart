@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../data/api.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../../ui/format.dart';
@@ -42,6 +43,8 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   Timer? _exit;
   bool _leaving = false;
   bool _done = false;
+  bool _answering = false;
+  DateTime? _answered; // the request already answered here (its deadline)
 
   String get _aid => widget.appointmentId;
 
@@ -53,7 +56,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       _call.start(mic: widget.start.mic, camera: widget.start.camera);
     });
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && _call.phase == CallPhase.inCall) setState(() {});
+      if (mounted && (_call.phase == CallPhase.inCall || _call.phase == CallPhase.waiting)) setState(() {});
     });
   }
 
@@ -135,8 +138,29 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     await _call.leave(); // -> CallPhase.left -> back to the appointment
   }
 
+  /// The therapist asked to end early; yes ends the session for both.
+  Future<void> _answer(EndRequest r, {required bool agreed}) async {
+    setState(() => _answering = true);
+    try {
+      await ref.read(appointmentsRepoProvider).answerEndRequest(_aid, agreed: agreed);
+      if (mounted) setState(() => _answered = r.until);
+      if (agreed) _call.endedElsewhere();
+    } on ApiError catch (e) {
+      if (mounted) showMessage(context, e.message);
+    } finally {
+      if (mounted) setState(() => _answering = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final appt = ref.watch(appointmentProvider(_aid)).valueOrNull;
+    final ask = appt?.endRequest;
+    final now = ref.read(clockProvider)();
+    final asking = ask != null &&
+        ask.open(now) &&
+        ask.until != _answered &&
+        (_call.phase == CallPhase.inCall || _call.phase == CallPhase.waiting);
     // A second signal that the therapist ended the session.
     ref.listen(appointmentProvider(_aid), (_, next) {
       if (next.valueOrNull?.status == ApptStatus.completed) _call.endedElsewhere();
@@ -164,6 +188,16 @@ class _CallScreenState extends ConsumerState<CallScreen> {
               Positioned(right: 16, bottom: 150, child: SafeArea(child: _SelfView(call: c))),
               Positioned(left: 0, right: 0, bottom: 0, child: SafeArea(child: _Controls(call: c, onLeave: _confirmLeave))),
             ],
+            if (asking)
+              Positioned.fill(
+                child: _EndAsk(
+                  name: c.otherName,
+                  left: ask.until!.difference(now),
+                  busy: _answering,
+                  onYes: () => _answer(ask, agreed: true),
+                  onNo: () => _answer(ask, agreed: false),
+                ),
+              ),
           ],
         ),
       ),
@@ -178,7 +212,9 @@ class _CallScreenState extends ConsumerState<CallScreen> {
         return _CenterMessage(
           icon: Icons.check_circle_outline,
           text: 'Session ended',
-          detail: '${c.otherName} ended the session.',
+          detail: ref.read(appointmentProvider(_aid)).valueOrNull?.endRequest?.state == 'agreed'
+              ? 'You agreed to end the session early.'
+              : '${c.otherName} ended the session.',
         );
       case CallPhase.left:
         return const _CenterMessage(spinner: true, text: 'Leaving…');
@@ -217,6 +253,72 @@ class _CallScreenState extends ConsumerState<CallScreen> {
             action: TextButton(onPressed: () => c.setAudioOnly(true), child: const Text('Switch to audio only')),
           ),
       ];
+}
+
+/// "Your therapist would like to end the session now. Is that okay?" over the
+/// call. No answer before the time runs out counts as no.
+class _EndAsk extends StatelessWidget {
+  const _EndAsk({required this.name, required this.left, required this.busy, required this.onYes, required this.onNo});
+
+  final String name;
+  final Duration left;
+  final bool busy;
+  final VoidCallback onYes;
+  final VoidCallback onNo;
+
+  @override
+  Widget build(BuildContext context) {
+    final secs = left.inSeconds.clamp(0, 600);
+    return ColoredBox(
+      color: Colors.black54,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InitialsAvatar(name, size: 64),
+                      const SizedBox(height: 16),
+                      Text(
+                        '$name would like to end the session now. Is that okay?',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.ink, fontSize: 19, fontWeight: FontWeight.w800, height: 1.3),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        "If you'd like to continue, the session goes on. No answer in $secs s counts as no.",
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.muted, fontSize: 14.5, height: 1.4),
+                      ),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(onPressed: busy ? null : onYes, child: const Text('Yes, end it')),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton(onPressed: busy ? null : onNo, child: const Text('No, continue')),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _TopBar extends StatelessWidget {
@@ -272,7 +374,7 @@ class _Banner extends StatelessWidget {
             if (action != null)
               Theme(
                 data: Theme.of(context).copyWith(
-                  textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: const Color(0xFF9FD3F5))),
+                  textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: const Color(0xFFCBC2F2))),
                 ),
                 child: action!,
               ),

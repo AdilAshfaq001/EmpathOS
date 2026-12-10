@@ -324,40 +324,151 @@ function useCall(aid) {
   return { ...st, join, toggle, leave, reset, startAudio, markEnding }
 }
 
-const EARLY_END = 5 * 60e3 // api/app/booking_rules.py
+// api/app/booking_rules.py and appointments.DEFAULT_CONFIG
+const EARLY_END = 5 * 60e3 // ending this close to the planned end is normal
+const AUTO_END = 15 * 60e3 // AUTO_END_AFTER: nobody pressed End
+const GRACE = 15 * 60e3 // graceMin: the no-show period, when nobody can end the session
+const CLIENT_GONE = 5 * 60e3 // the client counts as gone after this long out of the call
+const ASK_AGAIN = 2 * 60e3 // after a no, or no answer, asking again waits this long
 
-function EndModal({ aid, name, present, startMs, endMs, onEnded, onClose }) {
-  const now = useNow(5000).getTime()
-  const left = Math.min(endMs - now, endMs - startMs)
+/** Once the planned time is up: when the session will close by itself. */
+function AutoEndNotice({ endMs, now }) {
+  const at = endMs + AUTO_END
+  const left = at - now.getTime()
+  return (
+    <Alert tone="warn" icon="clock">
+      <strong>Session time reached.</strong>{' '}
+      {left > 60e3
+        ? `The session will end automatically in ${fmtSpan(left)}, at ${fmtTime(new Date(at))}.`
+        : 'The session will end automatically in less than a minute.'}{' '}
+      You can end it yourself before then.
+    </Alert>
+  )
+}
+
+const secs = (ms) => `${Math.max(0, Math.ceil(ms / 1000))} s`
+
+/**
+ * Ending the session. In its last 5 minutes it just ends. Earlier, a client in the call is
+ * asked first (they must say yes); a client who has been gone 5 minutes isn't. The API
+ * decides; this only explains (api/app/booking.py end_check).
+ */
+function EndModal({ name, startMs, endMs, clientHere, clientLeftMs, askState, askUntilMs, askAnsweredMs, onEnd, onClose }) {
+  const now = useNow(1000).getTime()
+  const first = name.split(' ')[0]
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  async function end() {
+  const early = endMs - now > EARLY_END
+  const waiting = askState === 'asked' && now <= askUntilMs
+  const said = askState === 'declined' ? 'no' : askState === 'asked' && now > askUntilMs ? 'none' : ''
+  const againAt = said ? (said === 'no' ? askAnsweredMs : askUntilMs) + ASK_AGAIN : 0
+  const goneAt = clientHere ? null : clientLeftMs || now
+  const canEndGone = goneAt != null && now - goneAt >= CLIENT_GONE
+  async function go() {
     setBusy(true)
     setError('')
     try {
-      await onEnded()
+      await onEnd()
     } catch (e) {
       setError(e.message)
-      setBusy(false)
     }
+    setBusy(false)
   }
-  return (
-    <Modal title="End the session?" onClose={onClose}>
+
+  let body
+  let action = null
+  if (!early) {
+    body = (
       <p className="wp">
         The call closes for both of you and {name} can't rejoin. The session is marked completed. Your notebook stays
         open so you can finish your notes.
       </p>
-      {!present && <p className="wp sm">{name} isn't in the call right now.</p>}
-      {left > EARLY_END && (
-        <Alert tone="warn" icon="clock">
-          There are still <b>{fmtSpan(left)}</b> left. {name} will be asked if they agreed to end early. If they say no, they get
-          the missed time refunded and it counts as {brokenText(left * 2 > endMs - startMs ? 1 : 0.5)} on your score.
+    )
+    action = <Button variant="danger" busy={busy} onClick={go}>End session</Button>
+  } else if (now < startMs + GRACE) {
+    body = (
+      <Alert tone="info" icon="clock">
+        Sessions can't be ended in the first 15 minutes. You can end this one from {fmtTime(new Date(startMs + GRACE))}.
+      </Alert>
+    )
+  } else if (clientHere) {
+    if (waiting) {
+      body = (
+        <div className="askw" role="status">
+          <span className="spin" aria-hidden="true" />
+          <div>
+            <strong>Waiting for {first}'s answer…</strong>
+            <small>
+              {first} is asked in the call if it's okay to end now. {secs(askUntilMs - now)} left to answer.
+            </small>
+          </div>
+        </div>
+      )
+    } else if (said && now < againAt) {
+      body = (
+        <Alert tone="warn">
+          <strong>{said === 'no' ? `${first} would like to continue.` : `${first} didn't answer, so the session goes on.`}</strong>{' '}
+          You can ask again at {fmtTime(new Date(againAt))}, or let the session run to its planned end.
         </Alert>
-      )}
+      )
+      action = <Button disabled>Ask {first}</Button>
+    } else {
+      body = (
+        <>
+          <p className="wp">
+            There are still <b>{fmtSpan(endMs - now)}</b> left. {first} will be asked in the call if it's okay to end now.
+          </p>
+          <ul className="wp sm askl">
+            <li>If they say yes, the session ends and you're paid in full.</li>
+            <li>If they say no, or don't answer within a minute, the session goes on.</li>
+          </ul>
+        </>
+      )
+      action = <Button busy={busy} onClick={go}>{said ? `Ask ${first} again` : `Ask ${first}`}</Button>
+    }
+  } else if (canEndGone) {
+    body = (
+      <p className="wp">
+        {first} left the call {fmtSpan(now - goneAt)} ago. You can end the session now, and you're paid in full.
+      </p>
+    )
+    action = <Button variant="danger" busy={busy} onClick={go}>End session</Button>
+  } else {
+    body = (
+      <Alert tone="info" icon="clock">
+        {first} isn't in the call. If they don't come back, you can end the session from{' '}
+        {fmtTime(new Date(goneAt + CLIENT_GONE))}.
+      </Alert>
+    )
+  }
+  return (
+    <Modal title="End the session?" onClose={onClose}>
+      {body}
       {error && <Alert tone="error">{error}</Alert>}
       <div className="rowb end">
-        <Button variant="ghost" onClick={onClose}>Back</Button>
-        <Button variant="danger" busy={busy} onClick={end} data-aid={aid}>End session</Button>
+        <Button variant="ghost" onClick={onClose}>{action ? 'Back' : 'Close'}</Button>
+        {action}
+      </div>
+    </Modal>
+  )
+}
+
+/** Leaving the call early while the client is there: it would count as walking out. */
+function LeaveModal({ name, startMs, endMs, onLeave, onClose }) {
+  const now = useNow(5000).getTime()
+  const first = name.split(' ')[0]
+  const missed = endMs - now
+  return (
+    <Modal title="Leave the call?" onClose={onClose}>
+      <p className="wp">
+        The session is still running and {first} is in the call. You can rejoin, but if you don't come back before{' '}
+        {fmtTime(new Date(endMs))} and {first} stays, it counts as walking out: {first} gets back the fee for the{' '}
+        {fmtSpan(missed)} missed, and it counts as {brokenText(missed * 2 > endMs - startMs ? 1 : 0.5)} on your score.
+      </p>
+      <p className="wp sm">To finish early without that, use End session: {first} is asked if it's okay.</p>
+      <div className="rowb end">
+        <Button variant="ghost" onClick={onClose}>Stay in the call</Button>
+        <Button variant="danger" onClick={onLeave}>Leave anyway</Button>
       </div>
     </Modal>
   )
@@ -374,11 +485,27 @@ const LEFT_TEXT = {
  * Video side of the room. Gets only plain values so typing in the notebook,
  * or unrelated appointment updates, never redraw the video.
  */
-const VideoStage = memo(function VideoStage({ aid, status, startMs, endMs, startedAtMs, name, noShowBy }) {
+const VideoStage = memo(function VideoStage({
+  aid,
+  status,
+  startMs,
+  endMs,
+  startedAtMs,
+  name,
+  noShowBy,
+  endedBy,
+  earlyState,
+  earlyMin,
+  clientHere,
+  clientLeftMs,
+  askState,
+  askUntilMs,
+  askAnsweredMs,
+}) {
   const now = useNow(15000)
   const call = useCall(aid)
   const [ending, setEnding] = useState(false)
-  const [early, setEarly] = useState(0)
+  const [leaving, setLeaving] = useState(false)
   const a = { id: aid, status, start: new Date(startMs), end: new Date(endMs), noShowBy }
   const phase = joinPhase(a, now)
   const inCall = call.phase === 'call'
@@ -398,16 +525,33 @@ const VideoStage = memo(function VideoStage({ aid, status, startMs, endMs, start
 
   async function endSession() {
     call.markEnding(true)
+    let r
     try {
-      const r = await api(`/appointments/${aid}/end`, { method: 'POST' })
-      setEarly(r.early || 0)
+      r = await api(`/appointments/${aid}/end`, { method: 'POST' })
     } catch (e) {
       call.markEnding(false)
       throw e
     }
+    if (r.status === 'asked') return call.markEnding(false) // the client answers in the app
     setEnding(false)
     await call.leave('ended')
   }
+
+  // The client said yes: the session is completed and the room closed. Leave with it.
+  const { leave, markEnding } = call
+  useEffect(() => {
+    if (status !== S.COMPLETED || !inCall) return
+    markEnding(true)
+    leave('ended') // the ended screen replaces the call, and any open dialog with it
+  }, [status, inCall, leave, markEnding])
+
+  const endProps = { name, startMs, endMs, clientLeftMs, askState, askUntilMs, askAnsweredMs, onEnd: endSession, onClose: () => setEnding(false) }
+  const earlyNote =
+    earlyState === 'agreed'
+      ? `${name} agreed to end ${earlyMin} min early, so you're paid in full.`
+      : earlyState === 'client_left'
+        ? `It ended ${earlyMin} min early, after ${name} had left the call. You're paid in full.`
+        : ''
 
   if (call.phase === 'ended' || (status === S.COMPLETED && call.left === 'ended')) {
     return (
@@ -419,12 +563,7 @@ const VideoStage = memo(function VideoStage({ aid, status, startMs, endMs, start
             The call is closed and the session is marked completed. Your notes stay open on the right: finalize this
             session's page once they're complete.
           </p>
-          {early > 0 && (
-            <p className="wp sm">
-              It ended {early} min early, so {name} is asked if they agreed. Your payment is released when they say yes, or after
-              24 hrs without an answer.
-            </p>
-          )}
+          {earlyNote && <p className="wp sm">{earlyNote}</p>}
           <Link to="/appointments?tab=upcoming" className="btn sec">Back to appointments</Link>
         </div>
       </div>
@@ -436,6 +575,15 @@ const VideoStage = memo(function VideoStage({ aid, status, startMs, endMs, start
         <div className="rdone">
           <Icon name={status === S.COMPLETED ? 'check' : 'cal'} size={36} />
           <h3>{closedMessage(a)}</h3>
+          {status === S.COMPLETED && endedBy === 'system' && earlyState === 'walked_out' && (
+            <p className="wp">
+              You left {earlyMin} min early and {name} stayed, so they got the missed time refunded.
+            </p>
+          )}
+          {status === S.COMPLETED && endedBy === 'system' && earlyState !== 'walked_out' && (
+            <p className="wp">Nobody ended it, so it ended automatically 15 minutes after the planned end.</p>
+          )}
+          {status === S.COMPLETED && earlyNote && <p className="wp">{earlyNote}</p>}
           <p className="wp">Your notes for this session stay available on the right.</p>
           <Link to="/appointments" className="btn sec">Back to appointments</Link>
         </div>
@@ -455,6 +603,13 @@ const VideoStage = memo(function VideoStage({ aid, status, startMs, endMs, start
             )}
           </Alert>
         )}
+        {left && status === S.IN_PROGRESS && clientHere && endMs - now.getTime() > EARLY_END && (
+          <Alert tone="warn">
+            {name} is still in the call. Rejoin before {fmtTime(new Date(endMs))}: if you don't and they stay, it counts as
+            walking out and they get the missed time refunded.
+          </Alert>
+        )}
+        {status === S.IN_PROGRESS && now.getTime() >= endMs && <AutoEndNotice endMs={endMs} now={now} />}
         {phase === 'early' && (
           <Alert tone="info">
             The room opens {fmtCountdown(opensAt(a).getTime() - now.getTime())}. Check your camera and microphone in the
@@ -470,9 +625,7 @@ const VideoStage = memo(function VideoStage({ aid, status, startMs, endMs, start
           error={call.error}
           onJoin={call.join}
         />
-        {ending && (
-          <EndModal aid={aid} name={name} startMs={startMs} endMs={endMs} present={false} onEnded={endSession} onClose={() => setEnding(false)} />
-        )}
+        {ending && <EndModal {...endProps} clientHere={clientHere} />}
       </div>
     )
   }
@@ -480,6 +633,9 @@ const VideoStage = memo(function VideoStage({ aid, status, startMs, endMs, start
   const r = call.remote
   const reconnecting = call.conn === 'reconnecting' || call.conn === 'signalReconnecting'
   const timeUp = now.getTime() >= endMs
+  const opensEnd = startMs + GRACE
+  const tooSoon = now.getTime() < opensEnd && endMs - now.getTime() > EARLY_END
+  const leaveEarly = status === S.IN_PROGRESS && r.present && endMs - now.getTime() > EARLY_END
   return (
     <div className="rv">
       <div className="rvb">
@@ -561,13 +717,17 @@ const VideoStage = memo(function VideoStage({ aid, status, startMs, endMs, start
         >
           <Icon name={call.local.cam ? 'cam' : 'camoff'} size={20} />
         </button>
-        <Button variant="ghost" onClick={() => call.leave('left')}>Leave</Button>
-        <button type="button" className="endall" onClick={() => setEnding(true)}>
+        <Button variant="ghost" onClick={() => (leaveEarly ? setLeaving(true) : call.leave('left'))}>Leave</Button>
+        <button type="button" className="endall" disabled={tooSoon} onClick={() => setEnding(true)}>
           <Icon name="x" size={18} />
           End session
         </button>
       </div>
-      <small className="rhelp">Only you can end the session. {name} can leave and rejoin.</small>
+      <small className="rhelp">
+        {tooSoon
+          ? `You can end the session from ${fmtTime(new Date(opensEnd))}. Sessions can't be ended in the first 15 minutes.`
+          : `Only you can end the session. ${name} can leave and rejoin.`}
+      </small>
       {!call.canPlayAudio && (
         <Alert tone="warn">
           Your browser paused the sound.{' '}
@@ -584,13 +744,19 @@ const VideoStage = memo(function VideoStage({ aid, status, startMs, endMs, start
         </Alert>
       )}
       {call.error && <Alert tone="error">{call.error}</Alert>}
-      {timeUp && status === S.IN_PROGRESS && (
-        <Alert tone="info" icon="clock">
-          Scheduled time is up. The call won't end by itself; end the session when you're ready.
-        </Alert>
-      )}
-      {ending && (
-        <EndModal aid={aid} name={name} startMs={startMs} endMs={endMs} present={r.present} onEnded={endSession} onClose={() => setEnding(false)} />
+      {timeUp && status === S.IN_PROGRESS && <AutoEndNotice endMs={endMs} now={now} />}
+      {ending && <EndModal {...endProps} clientHere={r.present} />}
+      {leaving && (
+        <LeaveModal
+          name={name}
+          startMs={startMs}
+          endMs={endMs}
+          onClose={() => setLeaving(false)}
+          onLeave={() => {
+            setLeaving(false)
+            call.leave('left')
+          }}
+        />
       )}
     </div>
   )
@@ -651,7 +817,7 @@ const RoomNotebook = memo(function RoomNotebook({ nid, aid }) {
       </div>
       <div className="rn2b" hidden={tab !== 'session'}>
         {hasPage ? (
-          <PageEditor nid={nid} pid={aid} templates={tpls.rows} nb={nb} onChanged={reload} compact now={now} />
+          <PageEditor nid={nid} pid={aid} templates={tpls.rows} defaultId={tpls.defaultId} nb={nb} onChanged={reload} compact now={now} />
         ) : (
           <Alert tone="info">There's no notebook page for this session.</Alert>
         )}
@@ -717,6 +883,14 @@ export default function SessionRoom() {
             startedAtMs={started ? started.getTime() : null}
             name={a.userDisplayName || 'Your client'}
             noShowBy={a.noShowBy}
+            endedBy={a.endedBy}
+            earlyState={a.earlyEnd?.state}
+            earlyMin={a.earlyEnd?.minutes}
+            clientHere={!!a.presence?.user}
+            clientLeftMs={toDate(a.userLeftAt)?.getTime() ?? null}
+            askState={a.endRequest?.state}
+            askUntilMs={toDate(a.endRequest?.until)?.getTime() ?? null}
+            askAnsweredMs={toDate(a.endRequest?.answeredAt)?.getTime() ?? null}
           />
           <RoomNotebook nid={notebookId(a.therapistId, a.userId)} aid={a.id} />
         </div>

@@ -156,7 +156,7 @@ class _HomeState extends ConsumerState<_Home> {
                         ],
                       ),
                       child: Material(
-                        color: J.blue,
+                        color: J.accent,
                         borderRadius: BorderRadius.circular(20),
                         child: InkWell(
                           key: const Key('create-entry'),
@@ -219,7 +219,7 @@ class _HomeState extends ConsumerState<_Home> {
           TextButton(
             onPressed: () => setState(() => _picked = all ? {} : {for (final e in list) e.id}),
             style: TextButton.styleFrom(
-              foregroundColor: J.blueDark,
+              foregroundColor: J.accentDark,
               textStyle: J.t(16, w: FontWeight.w800),
             ),
             child: Text(all ? 'Select none' : 'Select all'),
@@ -240,7 +240,7 @@ class _HomeState extends ConsumerState<_Home> {
       height: 64,
       child: Row(
         children: [
-          Icon(icon, color: J.blueDark, size: 22),
+          Icon(icon, color: J.accentDark, size: 22),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
@@ -472,8 +472,8 @@ class _Empty extends StatelessWidget {
           Container(
             width: 72,
             height: 72,
-            decoration: BoxDecoration(color: J.blueTint, borderRadius: BorderRadius.circular(22)),
-            child: const Icon(Icons.menu_book_outlined, color: J.blueDark, size: 32),
+            decoration: BoxDecoration(color: J.accentTint, borderRadius: BorderRadius.circular(22)),
+            child: const Icon(Icons.menu_book_outlined, color: J.accentDark, size: 32),
           ),
           const SizedBox(height: 18),
           Text(
@@ -584,7 +584,7 @@ class EntryCard extends StatelessWidget {
         color: on ? J.selectTint : J.card,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: on ? J.blue : J.line, width: on ? 1.5 : 1),
+          side: BorderSide(color: on ? J.accent : J.line, width: on ? 1.5 : 1),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -609,9 +609,9 @@ class EntryCard extends StatelessWidget {
                           width: 26,
                           height: 26,
                           decoration: BoxDecoration(
-                            color: on ? J.blue : J.card,
+                            color: on ? J.accent : J.card,
                             borderRadius: BorderRadius.circular(7),
-                            border: Border.all(color: on ? J.blue : J.faint, width: 2),
+                            border: Border.all(color: on ? J.accent : J.faint, width: 2),
                           ),
                           child: on ? const Icon(Icons.check, size: 18, color: Colors.white) : null,
                         ),

@@ -58,7 +58,7 @@ const needsEmail = (s) => s.user && s.isStaff && !s.emailVerified
 const needsMfa = (s) => s.user && s.isStaff && s.emailVerified && !s.mfa
 const therapist = (s) => s.role === 'therapist' && s.emailVerified && s.mfa && !!s.therapist
 const editingCredentials = (s) =>
-  therapist(s) && ['Draft', 'Needs more information'].includes(s.therapist.verificationStatus)
+  therapist(s) && s.therapist.verificationStatus === 'Draft'
 const verified = (s) => therapist(s) && s.therapist.verificationStatus === 'Verified'
 const admin = (s) => s.role === 'admin' && s.emailVerified && s.mfa
 

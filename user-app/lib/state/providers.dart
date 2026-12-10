@@ -125,8 +125,7 @@ final joinWindowProvider = StreamProvider<int>((ref) => ref.watch(appointmentsRe
 /// Now, for things that depend on a deadline.
 DateTime _now(Ref ref) => ref.watch(nowProvider).valueOrNull ?? ref.read(clockProvider)();
 
-/// Upcoming: what needs the client first (also a session that ended early),
-/// then soonest first.
+/// Upcoming: what needs the client first, then soonest first.
 final upcomingAppointmentsProvider = Provider<List<Appointment>>((ref) {
   final all = ref.watch(myAppointmentsProvider).valueOrNull ?? const [];
   final now = _now(ref);

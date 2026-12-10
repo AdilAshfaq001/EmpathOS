@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { addDoc, onSnapshot } from 'firebase/firestore'
+import { addDoc, deleteDoc, onSnapshot, setDoc } from 'firebase/firestore'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import TrendChart from '../../components/TrendChart'
@@ -82,9 +82,12 @@ describe('templates manager (W10)', () => {
     const user = userEvent.setup()
     at('/notebooks/templates', <Templates />)
     expect(screen.getByRole('option', { name: /SOAP/ })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByText('Default')).toBeInTheDocument()
+    expect(screen.getAllByText('Default')).toHaveLength(2) // on the list and on the preview
     expect(screen.getByText('Preview: SOAP')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument() // built-ins stay
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument() // built-ins can go too
+    await user.click(screen.getByRole('option', { name: /Blank/ }))
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument() // except Blank
+    expect(screen.queryByRole('button', { name: 'Edit sections' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'New template' }))
     const dialog = screen.getByRole('dialog', { name: 'New template' })
@@ -106,6 +109,61 @@ describe('templates manager (W10)', () => {
       ],
       updatedAt: 'SERVER_TIMESTAMP',
     })
+  })
+
+  it('deletes a built-in as a hidden marker and can bring it back', async () => {
+    const user = userEvent.setup()
+    at('/notebooks/templates', <Templates />)
+    await user.click(screen.getByRole('option', { name: /DAP/ }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete template' }))
+    await waitFor(() => expect(setDoc).toHaveBeenCalledTimes(1))
+    expect(setDoc.mock.calls[0][0]).toEqual({ path: [expect.anything(), 'therapists', 't1', 'templates', 'DAP'] })
+    expect(setDoc.mock.calls[0][1]).toEqual({ name: 'DAP', sections: [], hidden: true, updatedAt: 'SERVER_TIMESTAMP' })
+  })
+
+  it('lists an edited SOAP in place of the original, with a way back', async () => {
+    onSnapshot.mockImplementationOnce((ref, next) => {
+      next({
+        docs: [
+          { id: 'SOAP', data: () => ({ name: 'SOAP', sections: [{ heading: 'Story', hint: '' }] }) },
+          { id: 'DAP', data: () => ({ name: 'DAP', sections: [], hidden: true }) },
+        ],
+      })
+      return () => {}
+    })
+    const user = userEvent.setup()
+    at('/notebooks/templates', <Templates />)
+    expect(screen.queryByRole('option', { name: /DAP/ })).not.toBeInTheDocument()
+    expect(screen.getByText('Preview: SOAP')).toBeInTheDocument()
+    expect(screen.getAllByText('Story').length).toBeGreaterThan(0)
+    await user.click(screen.getByRole('button', { name: 'Reset to original' }))
+    await waitFor(() => expect(deleteDoc).toHaveBeenCalledTimes(1))
+    await user.click(screen.getByRole('button', { name: 'Bring back DAP' }))
+    await waitFor(() => expect(deleteDoc).toHaveBeenCalledTimes(2))
+  })
+
+  it('sets any template as the default for new session pages', async () => {
+    const user = userEvent.setup()
+    at('/notebooks/templates', <Templates />)
+    expect(within(screen.getByRole('option', { name: /SOAP/ })).getByText('Default')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Set as default' })).not.toBeInTheDocument() // SOAP is selected
+    await user.click(screen.getByRole('option', { name: /DAP/ }))
+    await user.click(screen.getByRole('button', { name: 'Set as default' }))
+    await waitFor(() => expect(setDoc).toHaveBeenCalledTimes(1))
+    expect(setDoc.mock.calls[0][0]).toEqual({ path: [expect.anything(), 'therapists', 't1', 'settings', 'notebook'] })
+    expect(setDoc.mock.calls[0][1]).toEqual({ defaultTemplate: 'DAP', updatedAt: 'SERVER_TIMESTAMP' })
+  })
+
+  it('shows the chosen default', () => {
+    const fake = (ref, next) => {
+      next(ref.path?.includes('settings') ? { exists: () => true, data: () => ({ defaultTemplate: 'Blank' }) } : { docs: [] })
+      return () => {}
+    }
+    onSnapshot.mockImplementationOnce(fake).mockImplementationOnce(fake)
+    at('/notebooks/templates', <Templates />)
+    expect(within(screen.getByRole('option', { name: /Blank/ })).getByText('Default')).toBeInTheDocument()
+    expect(screen.getByText(/New session pages start blank/)).toBeInTheDocument()
   })
 
   it('shows custom templates from Firestore', async () => {
@@ -190,8 +248,9 @@ describe('shared records (M14)', () => {
     at('/clients/u1?tab=journals', <Client />, '/clients/:uid')
     expect(await screen.findByText('Second paragraph.')).toBeInTheDocument()
     expect(screen.getByText('Read-only')).toBeInTheDocument()
-    expect(screen.getByText('Exams')).toBeInTheDocument()
     expect(screen.getByText('Mock exam')).toBeInTheDocument()
+    expect(screen.queryByText('Stressors')).not.toBeInTheDocument() // journals never give stressors
+    expect(screen.queryByText('Exams')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Missing home/ }))
     await waitFor(() => expect(calls.some((c) => c.path === '/clients/u1/journals/j2')).toBe(true))
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument() // nothing to edit

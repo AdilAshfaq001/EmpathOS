@@ -26,13 +26,15 @@ LOCK_TIME = 2 * HOUR
 EARLY = 3 * DAY  # sections 6 and 7
 NO_SHOW_WEIGHT = 2.0
 EARLY_END = 5 * MIN  # ending this close to the planned end is normal
-EARLY_END_ANSWER = 24 * HOUR  # the client says whether they agreed to ending early
+END_ASK_ANSWER = 1 * MIN  # ending early with the client in the call: they have this long to say yes
+END_ASK_AGAIN = 2 * MIN  # after a no (or no answer), the therapist can ask again this much later
+CLIENT_GONE = 5 * MIN  # the client counts as gone after this long out of the call
 SCORE_DAYS = 90  # section 8
 MIN_SESSIONS = 10
 SUSPEND_BROKEN = 3.0
 SUSPEND_DAYS = (30, 90, 365)  # then permanent
 REFUND_WORKING_DAYS = 5  # section 3
-RELEASE_AFTER = 24 * HOUR  # the therapist never pressed End: money is released this long after the end
+AUTO_END_AFTER = 15 * MIN  # nobody pressed End: the session ends by itself this long after the planned end
 
 FOREVER = datetime.fromisoformat("9999-01-01T00:00:00+00:00")
 
@@ -146,10 +148,11 @@ def moved_weight(at: datetime, start: datetime) -> float:
 
 
 def early_end(start: datetime, end: datetime, stopped: datetime) -> dict | None:
-    """The therapist stopped before the planned end (not in the policy; DEVIATIONS.md).
-    What it costs if the client says they didn't agree: the share of the fee for the
-    missed time goes back to them, and it counts as half a broken session, or a whole
-    one when more than half of the session was missed."""
+    """Stopping more than 5 minutes before the planned end (not in the policy; DEVIATIONS.md).
+    The therapist can only end early when the client agrees in the call, or has left it.
+    If the therapist walks out instead, this is what it costs: the share of the fee for
+    the missed time goes back to the client, and it counts as half a broken session, or a
+    whole one when more than half of the session was missed."""
     if end - stopped <= EARLY_END:
         return None
     missed = min(end - stopped, end - start)

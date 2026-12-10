@@ -3,12 +3,13 @@ import 'package:flutter/material.dart';
 import 'icons.dart';
 
 /// The look of the booking prototype (files/booking/), which is also the
-/// journal's: warm paper, white cards, Nunito, one blue for actions.
+/// journal's: warm paper, white cards, Nunito, and the logo's lavender for actions
+/// (the same accent as the therapist portal, files/logo/).
 abstract final class AppColors {
-  static const primary = Color(0xFF3B6E8F);
-  static const deep = Color(0xFF2C5873); // links, quiet buttons, the selected tab
-  static const tint = Color(0xFFE2EDF3);
-  static const iconBg = Color(0xFFEEF4F7);
+  static const primary = Color(0xFF6B5CA5); // the logo's lavender
+  static const deep = Color(0xFF54478A); // links, quiet buttons, the selected tab
+  static const tint = Color(0xFFECE9F6);
+  static const iconBg = Color(0xFFF1EFF8);
   static const background = Color(0xFFF7F4EF);
   static const card = Color(0xFFFFFFFF);
   static const ink = Color(0xFF1F2A33);
@@ -25,9 +26,9 @@ abstract final class AppColors {
   static const mutedFg = Color(0xFF5E6B75);
   static const dangerBg = Color(0xFFFBE4E7);
   static const dangerFg = Color(0xFF9E3044);
-  static const count = Color(0xFFF2A65A); // "waits for you" numbers
+  static const count = Color(0xFFF2A65A); // "waits for you" numbers; the logo's peach
   static const onCount = Color(0xFF3A2405);
-  static const callBg = Color(0xFF1A2329);
+  static const callBg = Color(0xFF26243A); // as the portal's video stage
 }
 
 ThemeData buildTheme() {
@@ -73,7 +74,7 @@ ThemeData buildTheme() {
         minimumSize: const Size.fromHeight(52),
         shape: buttonShape,
         textStyle: buttonText,
-        disabledBackgroundColor: const Color(0xFFCAD4DB),
+        disabledBackgroundColor: const Color(0xFFD3CFE2),
         disabledForegroundColor: Colors.white,
       ),
     ),
@@ -82,7 +83,7 @@ ThemeData buildTheme() {
         minimumSize: const Size.fromHeight(52),
         shape: buttonShape,
         backgroundColor: AppColors.card,
-        side: const BorderSide(color: Color(0xFFCFDDE6), width: 1.5),
+        side: const BorderSide(color: Color(0xFFDAD5EC), width: 1.5),
         foregroundColor: AppColors.deep,
         textStyle: buttonText,
       ),

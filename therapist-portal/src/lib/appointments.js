@@ -128,9 +128,9 @@ export function toAnswer(rows, now) {
   return l.new.length + l.move.length
 }
 
-/** What EmpathOS is holding: sessions to come, and ones that ended early until the client answers. */
+/** What EmpathOS is holding: the fees of sessions to come. */
 export const heldFor = (rows) =>
-  (rows || []).filter((a) => UPCOMING.includes(a.status) || a.earlyEnd?.state === 'asked').reduce((sum, a) => sum + (a.money?.held || 0), 0)
+  (rows || []).filter((a) => UPCOMING.includes(a.status)).reduce((sum, a) => sum + (a.money?.held || 0), 0)
 
 // ---- can this therapist take new requests?
 const RULES_VERSION = 2 // api/app/booking_rules.py: VERSION
@@ -185,10 +185,12 @@ export function outcome(a) {
   const weight = (what) => (a.broken || []).filter((b) => b.what === what).at(-1)?.weight
   const counted = (what) => (weight(what) ? `counts as ${brokenText(weight(what))}` : NO_EFFECT)
   const early = a.earlyEnd
-  if (a.status === S.COMPLETED && early?.state === 'asked')
-    return `Ended ${early.minutes} min early · waiting for the client to say if they agreed · ${rupees(a.money?.held)} held`
-  if (a.status === S.COMPLETED && early?.state === 'not_agreed')
+  if (a.status === S.COMPLETED && early?.state === 'walked_out')
+    return `You left ${early.minutes} min early and the client stayed · ${rupees(a.money?.refund)} refunded, ${rupees(got)} paid to you · ${counted('ended_early')}`
+  if (a.status === S.COMPLETED && early?.state === 'not_agreed') // before the client was asked in the call
     return `Ended ${early.minutes} min early, and the client didn't agree · ${rupees(a.money?.refund)} refunded, ${rupees(got)} paid to you · ${counted('ended_early')}`
+  if (a.status === S.COMPLETED && (early?.state === 'agreed' || early?.state === 'client_left'))
+    return `Ended ${early.minutes} min early, ${early.state === 'agreed' ? 'as the client agreed' : 'after the client left'} · ${rupees(got)} paid to you`
   if (a.status === S.COMPLETED)
     return [a.sessionNumber ? `Session ${a.sessionNumber}` : 'Session held', got ? `${rupees(got)} paid to you` : ''].filter(Boolean).join(' · ')
   if (a.status === S.NO_SHOW) {

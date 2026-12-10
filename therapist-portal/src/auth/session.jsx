@@ -69,11 +69,13 @@ export function SessionProvider({ children }) {
     }
   }, [uid, signOut])
 
+  /** Re-read the account (e.g. after the email link was clicked). Returns whether the email is verified now. */
   const refresh = useCallback(async () => {
     const user = auth.currentUser
-    if (!user) return
+    if (!user) return false
     await user.reload()
     await user.getIdToken(true) // triggers onIdTokenChanged with fresh claims
+    return auth.currentUser?.emailVerified === true
   }, [])
 
   const value = {
@@ -105,6 +107,7 @@ export function homeFor(s) {
   if (!s.therapist) return '/account-problem'
   const status = s.therapist?.verificationStatus
   if (status === 'Verified') return '/dashboard'
-  if (status === 'Draft' || status === 'Needs more information') return '/onboarding/credentials'
+  if (status === 'Draft') return '/onboarding/credentials'
+  // Needs more information: they update it in the portal's Verification tab
   return '/onboarding/status'
 }

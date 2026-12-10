@@ -282,10 +282,6 @@ function Journals({ c, jid, open }) {
         <Panel title="Topics in this entry">
           {j ? (
             <>
-              <div className="mlbl2">Stressors</div>
-              <div className="chips">
-                {j.insights.stressors.length ? j.insights.stressors.map((s) => <Chip key={s}>{s}</Chip>) : <span className="mu sm">None found</span>}
-              </div>
               <div className="mlbl2">Life events</div>
               <div className="chips">
                 {j.insights.events.length ? j.insights.events.map((s) => <Chip key={s}>{s}</Chip>) : <span className="mu sm">None found</span>}
@@ -352,7 +348,7 @@ export default function Client() {
   if (!c) return <Loading label="Opening client record…" />
   return (
     <>
-      <PageHeader title={c.displayName} crumb={<Link to="/clients">Clients</Link>} />
+      <PageHeader title={c.displayName} crumb={<Link to="/clients">Clients</Link>} updating={cur.updating} />
       <div className="wc">
         <Header c={c} />
         <Tabs

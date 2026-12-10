@@ -152,19 +152,31 @@ void main() {
           'Your therapist');
     });
 
-    test('reads a session that ended early', () {
+    test('reads a walk-out refund and an open request to end early', () {
       final a = Appointment.fromMap('a1', {
         'start': DateTime(2026, 12, 4, 17),
         'end': DateTime(2026, 12, 4, 17, 50),
         'status': 'Completed',
-        'earlyEnd': {
-          'state': 'asked', 'minutes': 20, 'percent': 40, 'refund': 1200, //
-          'answerBy': Timestamp.fromDate(DateTime(2026, 12, 5, 17, 30)),
-        },
+        'earlyEnd': {'state': 'walked_out', 'minutes': 20, 'percent': 40, 'refund': 1200},
       })!;
-      expect((a.earlyEnd!.minutes, a.earlyEnd!.refund), (20, 1200));
-      expect(a.needsClient(DateTime(2026, 12, 5, 17)), isTrue);
-      expect(a.needsClient(DateTime(2026, 12, 5, 18)), isFalse);
+      expect((a.earlyEnd!.minutes, a.earlyEnd!.refund, a.earlyEnd!.refunded), (20, 1200, true));
+      expect(a.needsClient(DateTime(2026, 12, 4, 18)), isFalse); // nothing to answer after the session
+      final agreed = Appointment.fromMap('a1', {
+        'start': DateTime(2026, 12, 4, 17),
+        'end': DateTime(2026, 12, 4, 17, 50),
+        'status': 'Completed',
+        'earlyEnd': {'state': 'agreed', 'minutes': 20},
+      })!;
+      expect(agreed.earlyEnd!.refunded, isFalse);
+
+      final asked = Appointment.fromMap('a1', {
+        'start': DateTime(2026, 12, 4, 17),
+        'end': DateTime(2026, 12, 4, 17, 50),
+        'status': 'In progress',
+        'endRequest': {'state': 'asked', 'until': Timestamp.fromDate(DateTime(2026, 12, 4, 17, 31))},
+      })!;
+      expect(asked.endRequest!.open(DateTime(2026, 12, 4, 17, 30, 30)), isTrue);
+      expect(asked.endRequest!.open(DateTime(2026, 12, 4, 17, 31)), isFalse); // no answer counts as no
     });
 
     test('reads offers, an open reschedule and a locked refund rate', () {

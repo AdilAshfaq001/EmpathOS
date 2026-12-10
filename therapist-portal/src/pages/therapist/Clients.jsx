@@ -13,7 +13,7 @@ const withoutShared = (r) => ({ clients: r.clients.map((c) => ({ ...c, shared: n
 
 export default function Clients() {
   const navigate = useNavigate()
-  const { data, error } = useCached('clients', clientsApi.list, withoutShared)
+  const { data, error, updating } = useCached('clients', clientsApi.list, withoutShared)
   const rows = data?.clients
   const [q, setQ] = useState('')
 
@@ -22,6 +22,7 @@ export default function Clients() {
     <>
       <PageHeader
         title="Clients"
+        updating={updating}
         right={
           <label className="srchw">
             <Icon name="search" size={18} />

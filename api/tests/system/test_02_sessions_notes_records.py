@@ -239,16 +239,26 @@ def test_m5_therapist_ends_the_session_and_the_room_closes(S):
     need(S, "call")
     api, aid = S.api, S.aid
     assert api.post(f"/appointments/{aid}/end", headers=S.sara.h).status_code == 403
+    # the first 15 minutes are the no-show period: nobody can end it yet
     r = api.post(f"/appointments/{aid}/end", headers=S.t.h)
-    assert r.status_code == 200, r.text
-    ended = r.json()
-    assert ended["status"] == "Completed" and ended["roomClosed"] and ended["early"], ended  # minutes before the planned end
+    assert r.status_code == 409 and "first 15 minutes" in r.text, r.text
+    # as if the session had started 20 minutes ago: ending early now asks Sara, who is in the call
+    now = datetime.now(timezone.utc)
+    db().document(f"appointments/{aid}").update({"start": now - timedelta(minutes=20), "end": now + timedelta(minutes=30)})
+    r = api.post(f"/appointments/{aid}/end", headers=S.t.h)
+    assert r.status_code == 200 and r.json()["status"] == "asked", r.text
+    a = S.live.appt(aid)
+    assert a["status"] == "In progress" and a["endRequest"]["state"] == "asked", a  # on until she says yes
+    assert api.post(f"/appointments/{aid}/end-answer", headers=S.t.h, json={"agreed": True}).status_code == 403
+    r = api.post(f"/appointments/{aid}/end-answer", headers=S.sara.h, json={"agreed": True})
+    assert r.status_code == 200 and r.json() == {"state": "agreed", "status": "Completed"}, r.text
     for peer in (S.call.therapist, S.call.sara):
         assert peer.disconnected.wait(20), f"{peer.label} still connected"
         assert peer.disconnect_reason == rtc.DisconnectReason.ROOM_DELETED
     assert video.present_identities(aid) is None
     a = S.live.appt(aid)
     assert a["status"] == "Completed" and a["endedBy"] == "therapist" and a["presence"] == {"user": False, "therapist": False}
+    assert a["earlyEnd"]["state"] == "agreed" and a["money"]["payout"] == a["fee"], a  # paid in full, nothing to claim later
 
     for who in (S.sara, S.t):
         r = api.post(f"/appointments/{aid}/join", headers=who.h)
@@ -257,11 +267,6 @@ def test_m5_therapist_ends_the_session_and_the_room_closes(S):
     assert api.post(f"/appointments/{aid}/end", headers=S.t.h).status_code == 409
     assert any(n["type"] == "session_ended" for n in S.live.notes_for(S.sara.uid))
 
-    # it ended early: Sara says that was fine, so the therapist is paid in full
-    assert S.live.appt(aid)["earlyEnd"]["state"] == "asked"
-    assert api.post(f"/appointments/{aid}/early-end", headers=S.t.h, json={"agreed": True}).status_code == 403
-    r = api.post(f"/appointments/{aid}/early-end", headers=S.sara.h, json={"agreed": True})
-    assert r.status_code == 200 and r.json() == {"state": "agreed", "refund": 0}, r.text
 
     assert api.post(f"/appointments/{aid}/rating", headers=S.t.h, json={"stars": 5}).status_code == 403
     assert api.post(f"/appointments/{aid}/rating", headers=S.sara.h, json={"stars": 6}).status_code == 422

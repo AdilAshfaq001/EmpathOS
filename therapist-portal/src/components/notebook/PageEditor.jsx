@@ -7,13 +7,15 @@ import { FollowUps, SaveState } from './parts'
 import { clearDraft, readDraft, useAutosave } from '../../lib/autosave'
 import { fmtDateTime, toDate } from '../../lib/format'
 import {
-  BUILTIN_TEMPLATES,
+  allTemplates,
   DEFAULT_TEMPLATE,
+  defaultTemplate,
   findTemplate,
   followupsForPage,
   hasTypedText,
   nbApi,
   sectionHints,
+  switchTemplate,
   templateHtml,
 } from '../../lib/notebooks'
 
@@ -139,15 +141,17 @@ function AddendumForm({ nid, pid, onAdded }) {
 }
 
 /** One loaded page. Remounted (via key) whenever a fresh copy is loaded. */
-function LoadedPage({ nid, page, templates, nb, onChanged, onReload, readOnly, compact, now }) {
+function LoadedPage({ nid, page, templates, defaultId, nb, onChanged, onReload, readOnly, compact, now }) {
   const custom = templates || []
   const finalized = page.status === 'finalized'
   const editable = !finalized && !readOnly
   const isSession = page.type === 'session'
+  // A session page nobody has typed in yet starts from the therapist's default template.
+  const fresh = isSession && !page.edited && !page.content ? defaultTemplate(custom, defaultId) : null
   const [meta, setMeta] = useState({
     title: page.title || '',
     tags: page.tags || [],
-    template: page.template || (isSession ? DEFAULT_TEMPLATE : 'Blank'),
+    template: fresh?.name || page.template || (isSession ? DEFAULT_TEMPLATE : 'Blank'),
   })
   const metaRef = useRef(meta)
   useEffect(() => {
@@ -185,7 +189,7 @@ function LoadedPage({ nid, page, templates, nb, onChanged, onReload, readOnly, c
   const onReady = useCallback((e) => setEditor(e), [])
 
   const tpl = findTemplate(meta.template, custom)
-  const initial = page.content || (page.edited ? '' : templateHtml(findTemplate(page.template || DEFAULT_TEMPLATE, custom)))
+  const initial = page.content || (page.edited ? '' : templateHtml(fresh || findTemplate(page.template || DEFAULT_TEMPLATE, custom)))
   const touch = (patch) => {
     const m = { ...metaRef.current, ...patch }
     metaRef.current = m
@@ -193,14 +197,16 @@ function LoadedPage({ nid, page, templates, nb, onChanged, onReload, readOnly, c
     if (editor) auto.change(editor.getHTML())
   }
 
+  // Changing the template renames the headings; whatever was written under them stays.
   function applyTemplate(name) {
+    const from = findTemplate(metaRef.current.template, custom)
     const t = findTemplate(name, custom)
     metaRef.current = { ...metaRef.current, template: name }
     setMeta(metaRef.current)
     if (!editor || !t) return
     if (!hasTypedText(editor)) editor.commands.setContent(templateHtml(t))
-    else if (t.sections.length) editor.chain().focus('end').insertContent(templateHtml(t)).run()
-    else auto.change(editor.getHTML())
+    else editor.commands.setContent(switchTemplate(editor.getJSON(), from, t, allTemplates(custom)))
+    auto.change(editor.getHTML())
   }
 
   async function finalize() {
@@ -224,7 +230,7 @@ function LoadedPage({ nid, page, templates, nb, onChanged, onReload, readOnly, c
   const started = !start || start <= (now || new Date())
   const fus = nb ? followupsForPage(nb.pages, nb.followUps, page.id) : { added: [], carried: [] }
   const carriedIds = new Set(fus.carried.map((f) => f.id))
-  const templateNames = [...BUILTIN_TEMPLATES, ...custom].map((t) => t.name)
+  const templateNames = allTemplates(custom).map((t) => t.name)
   if (!templateNames.includes(meta.template)) templateNames.push(meta.template)
 
   return (
@@ -397,7 +403,7 @@ function LoadedPage({ nid, page, templates, nb, onChanged, onReload, readOnly, c
  * A notebook page: loads it, then edits (draft) or shows it read-only
  * (finalized, or `readOnly` for past sessions in the room).
  */
-export default function PageEditor({ nid, pid, templates, nb, onChanged, readOnly, compact, now }) {
+export default function PageEditor({ nid, pid, templates, defaultId, nb, onChanged, readOnly, compact, now }) {
   const [n, setN] = useState(0)
   const [state, setState] = useState({ key: '', page: null, error: '' })
   const key = `${nid}/${pid}/${n}`
@@ -417,13 +423,15 @@ export default function PageEditor({ nid, pid, templates, nb, onChanged, readOnl
 
   if (cur.error) return <Alert tone="error">{cur.error}</Alert>
   const p = cur.page
-  if (!p || (templates == null && !p.edited && !p.content && !findTemplate(p.template))) return <Loading label="Opening page…" />
+  // A page not typed in yet starts from its template, which may be the therapist's own edited copy: wait for it.
+  if (!p || (templates == null && !p.edited && !p.content)) return <Loading label="Opening page…" />
   return (
     <LoadedPage
       key={key}
       nid={nid}
       page={p}
       templates={templates}
+      defaultId={defaultId}
       nb={nb}
       onChanged={onChanged}
       onReload={reload}

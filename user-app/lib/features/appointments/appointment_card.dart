@@ -9,7 +9,7 @@ import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 
 /// One appointment in a list (M10.3): who, when, what it needs, and Join when
-/// open. What waits for the client has a blue edge.
+/// open. What waits for the client has a lavender edge.
 class AppointmentCard extends ConsumerWidget {
   const AppointmentCard(this.appointment, {super.key});
 
@@ -25,13 +25,13 @@ class AppointmentCard extends ConsumerWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        boxShadow: waits ? const [BoxShadow(color: Color(0xFFDBE8F0), spreadRadius: 2)] : null,
+        boxShadow: waits ? const [BoxShadow(color: Color(0xFFE6E2F4), spreadRadius: 2)] : null,
       ),
       child: Card(
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: waits ? const Color(0xFF9CC0D6) : AppColors.cardLine),
+          side: BorderSide(color: waits ? const Color(0xFFB9AFDD) : AppColors.cardLine),
         ),
         child: InkWell(
           onTap: () => context.go('/appointments/${a.id}'),

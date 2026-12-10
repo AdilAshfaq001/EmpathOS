@@ -21,13 +21,8 @@ class _Logo extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
         children: [
-          Container(
-            width: 84,
-            height: 84,
-            decoration: const BoxDecoration(color: Color(0xFFCFE0EA), shape: BoxShape.circle),
-            alignment: Alignment.center,
-            child: const AppIcon(Ic.heart, size: 40, color: AppColors.primary),
-          ),
+          // The EmpathOS mark (files/logo/empathos-tile.svg).
+          Image.asset('assets/brand/logo.png', width: 92, height: 92, semanticLabel: 'EmpathOS logo'),
           const SizedBox(height: 16),
           const Text('EmpathOS', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppColors.ink)),
         ],

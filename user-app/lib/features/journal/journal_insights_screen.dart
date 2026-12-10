@@ -153,7 +153,7 @@ class _Insights extends ConsumerWidget {
                             Expanded(
                               child: _Tile(
                                 Icons.calendar_today_outlined,
-                                J.blue,
+                                J.accent,
                                 numbers.format(thisYear),
                                 'Entries this year',
                               ),
@@ -181,7 +181,7 @@ class _Insights extends ConsumerWidget {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            Expanded(child: _Tile(Icons.notes_rounded, J.blue, numbers.format(words), 'Words written')),
+                            Expanded(child: _Tile(Icons.notes_rounded, J.accent, numbers.format(words), 'Words written')),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -297,7 +297,7 @@ class _WeekCard extends ConsumerWidget {
                         height: 26,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: week.days.contains(i) ? J.blue : J.dot,
+                          color: week.days.contains(i) ? J.accent : J.dot,
                         ),
                       ),
                       const SizedBox(height: 5),
@@ -353,7 +353,7 @@ class _WeekCard extends ConsumerWidget {
                         onTap: () => context.go('/journal/insights/entries?ids=${note.entryIds.join(',')}'),
                         child: Text(
                           'See entries',
-                          style: J.t(15, w: FontWeight.w700, c: J.blue).copyWith(decoration: TextDecoration.underline),
+                          style: J.t(15, w: FontWeight.w700, c: J.accent).copyWith(decoration: TextDecoration.underline),
                         ),
                       ),
                     ),

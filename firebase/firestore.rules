@@ -139,14 +139,26 @@ service cloud.firestore {
       }
 
       // Notebook templates (W10): the therapist's own; no client data inside.
+      // A doc with a built-in's id (SOAP, DAP) is their edited copy; with hidden: true, they deleted it.
       match /templates/{id} {
         allow read, delete: if isTherapist() && request.auth.uid == tid;
         allow create, update: if isTherapist() && request.auth.uid == tid
-          && request.resource.data.keys().hasOnly(['name', 'sections', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['name', 'sections', 'updatedAt', 'hidden'])
+          && (!('hidden' in request.resource.data) || request.resource.data.hidden is bool)
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
           && request.resource.data.sections is list
           && request.resource.data.sections.size() <= 12;
+      }
+
+      // Notebook settings: which template new session pages start from (a template id).
+      match /settings/{id} {
+        allow read: if isTherapist() && request.auth.uid == tid;
+        allow create, update: if isTherapist() && request.auth.uid == tid && id == 'notebook'
+          && request.resource.data.keys().hasOnly(['defaultTemplate', 'updatedAt'])
+          && request.resource.data.defaultTemplate is string
+          && request.resource.data.defaultTemplate.size() > 0
+          && request.resource.data.defaultTemplate.size() <= 128;
       }
     }
 

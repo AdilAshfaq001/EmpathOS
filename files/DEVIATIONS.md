@@ -70,12 +70,18 @@ replaces section 3.12. The prototype in the same folder guides the screens. Wher
 - The locked refund rate also holds while the therapist's counter-offer is open, and for 2 hours after it is withdrawn or
   its times run out.
 - If nobody joins, or our own server was down, the client gets a full refund and the score isn't affected.
-- If the therapist never presses End, the money is released 24 hours after the scheduled end, if both joined.
-- If the therapist ends a session, or leaves for good, more than 5 minutes early, the client is asked if they agreed. The
-  payment is held until they answer, for 24 hours at most.
-  - Yes or no answer: the therapist is paid in full.
-  - No: the client gets back the share of the fee for the missed time. It counts as half a broken session, or a whole one if
-    more than half was missed. There is no dispute step: the client's answer is final.
+- If nobody presses End, the session ends by itself 15 minutes after the scheduled end, and the therapist is paid if both
+  joined. At the scheduled end the portal warns the therapist that this will happen. The design document says the system
+  never ends a session on time; this was changed on 2026-12-10 so a forgotten call doesn't stay open.
+- Ending early (changed on 2026-12-10, so a client can't say "no" afterwards just to get money back):
+  - Nobody can end a session in its first 15 minutes, the no-show period.
+  - After that, a client in the call is asked in the call. It ends only if they say yes; no answer in 1 minute counts as
+    no, and the therapist can ask again after 2 minutes. A client who has been gone 5 minutes isn't asked. In the last 5
+    minutes it ends straight away. Ended this way, the therapist is paid in full.
+  - A therapist who leaves more than 5 minutes early without ending, while the client stays at least 5 minutes, walked
+    out: at the planned end the client gets back the share for the missed time, and it counts as half a broken session,
+    or a whole one if more than half was missed. Nothing changes if our server was down.
+  - Not covered yet: a therapist leaving an abusive client counts as a walk-out. That needs a way to report a client.
 - Either side can back out of an accepted, unpaid booking at no cost.
 - Score bands come from the prototype, because the policy's graphic is missing: green from 98, orange from 95, red under
   95, and suspension under 90 with at least 3 broken sessions.
@@ -95,6 +101,9 @@ replaces section 3.12. The prototype in the same folder guides the screens. Wher
 
 - **Trends are demo data for now** (section 3.13).
   - Why: trends come from companion sessions, and the companion isn't built yet.
+- **Built-in note templates (SOAP, DAP) can be edited or deleted; only Blank is fixed.**
+  - Editing a built-in saves the therapist's own copy under the built-in's id, with "Reset to original" to go back.
+    Deleting one hides it (`hidden: true`), with "Bring back" to restore it.
 
 ## Sign-in
 

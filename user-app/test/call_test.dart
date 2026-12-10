@@ -21,6 +21,9 @@ void main() {
       expect(app.preview.log, ['camera true', 'mic true']);
       expect(find.byKey(const Key('preview-video')), findsOneWidget);
       expect(find.text('Camera on'), findsOneWidget);
+      // The whole picture shows: the box has the camera's shape (3:4 upright), not a wide strip.
+      final box = tester.getSize(find.byKey(const ValueKey('camera-preview')));
+      expect(box.height / box.width, closeTo(4 / 3, 0.01));
       expect(find.text('This call is not recorded'), findsOneWidget);
       expect(enabled(tester, 'Join call'), isFalse);
 
@@ -225,6 +228,57 @@ void main() {
       expect(find.text('How did the session feel?'), findsOneWidget);
     });
 
+    group('the therapist asks to end early', () {
+      final asked = copy(live, endRequest: EndRequest(state: 'asked', until: testNow.add(const Duration(minutes: 1))));
+
+      testWidgets('the client is asked in the call; yes ends it', (tester) async {
+        final app = await openCall(tester, appointment: live, onStart: inCall);
+        expect(find.textContaining('would like to end the session'), findsNothing);
+        app.appointmentsRepo.put(asked);
+        await tester.pump();
+        expect(find.text('Dr. Ayesha Khan would like to end the session now. Is that okay?'), findsOneWidget);
+        expect(find.textContaining('No answer in 60 s counts as no.'), findsOneWidget);
+        await tester.tap(button('Yes, end it'));
+        await tester.pump();
+        expect(app.appointmentsRepo.calls, ['end-answer a1 true']);
+        expect(find.text('Session ended'), findsOneWidget);
+        expect(find.text('You agreed to end the session early.'), findsOneWidget);
+        await tester.pump(endedPause);
+        await tester.pumpAndSettle();
+        expect(app.location(tester), '/appointments/a1/rate');
+      });
+
+      testWidgets('no keeps the call going', (tester) async {
+        final app = await openCall(tester, appointment: live, onStart: inCall);
+        app.appointmentsRepo.put(asked);
+        await tester.pump();
+        await tester.tap(button('No, continue'));
+        await tester.pump();
+        expect(app.appointmentsRepo.calls, ['end-answer a1 false']);
+        expect(find.textContaining('would like to end the session'), findsNothing);
+        expect(find.text('Session ended'), findsNothing);
+        expect(app.session.log, isNot(contains('endedElsewhere')));
+      });
+
+      testWidgets('a request whose minute has passed is not shown', (tester) async {
+        final app = await openCall(tester, appointment: live, onStart: inCall);
+        app.appointmentsRepo.put(copy(live, endRequest: EndRequest(state: 'asked', until: testNow)));
+        await tester.pump();
+        expect(find.textContaining('would like to end the session'), findsNothing);
+      });
+
+      testWidgets('a refused answer says why and keeps the call', (tester) async {
+        final app = await openCall(tester, appointment: live, onStart: inCall);
+        app.appointmentsRepo.failNext = const ApiError(409, 'This request has already been answered.');
+        app.appointmentsRepo.put(asked);
+        await tester.pump();
+        await tester.tap(button('Yes, end it'));
+        await tester.pump();
+        expect(find.text('This request has already been answered.'), findsOneWidget);
+        expect(find.text('Session ended'), findsNothing);
+      });
+    });
+
     testWidgets('a closed room also ends it', (tester) async {
       final app = await openCall(tester, onStart: inCall);
       app.session.emit((s) => s.phase = CallPhase.ended);
@@ -293,73 +347,20 @@ void main() {
       expect(find.text('You gave it 4 stars.'), findsOneWidget);
     });
 
-    group('a session that ended early', () {
+    testWidgets('nothing to answer after an early end; a walk-out refund shows on the session page', (tester) async {
       final early = copy(
         done,
-        earlyEnd: EarlyEnd(
-          state: 'asked',
-          minutes: 20,
-          refund: 1200,
-          answerBy: testNow.add(const Duration(hours: 23)),
-        ),
+        earlyEnd: const EarlyEnd(state: 'walked_out', minutes: 20, refund: 1200),
+        money: Money(paid: 3000, refund: 1200, refundBy: testNow.add(const Duration(days: 7))),
       );
-
-      testWidgets('asks first; yes leads to the review', (tester) async {
-        final app = TestApp(appointments: [early]);
-        await app.open(tester, '/appointments/a1/rate');
-        expect(find.text('Your session ended 20 min early'), findsOneWidget);
-        expect(find.textContaining('you get Rs 1,200 back'), findsOneWidget);
-        expect(find.byTooltip('5 stars'), findsNothing);
-        await tester.tap(button('Yes, I agreed'));
-        await tester.pumpAndSettle();
-        expect(app.appointmentsRepo.calls, ['early-end a1 true']);
-        expect(find.text('How did the session feel?'), findsOneWidget);
-      });
-
-      testWidgets('no shows the refund first, and can be taken back', (tester) async {
-        final app = TestApp(appointments: [early]);
-        await app.open(tester, '/appointments/a1/rate');
-        await tester.tap(button("No, I didn't"));
-        await tester.pumpAndSettle();
-        expect(find.textContaining("We'll refund Rs 1,200"), findsOneWidget);
-        await tester.tap(button('Go back'));
-        await tester.pumpAndSettle();
-        expect(app.appointmentsRepo.calls, isEmpty);
-        await tester.tap(button("No, I didn't"));
-        await tester.pumpAndSettle();
-        await tester.tap(button("I didn't agree"));
-        await tester.pumpAndSettle();
-        expect(app.appointmentsRepo.calls, ['early-end a1 false']);
-        await tester.tap(find.text('Skip'));
-        await tester.pumpAndSettle();
-        expect(find.textContaining("It ended 20 min early and you didn't agree. Rs 1,200 is refunded"), findsOneWidget);
-      });
-
-      testWidgets('a refused answer shows why', (tester) async {
-        final app = TestApp(appointments: [early]);
-        app.appointmentsRepo.failNext = const ApiError(409, 'This has already been settled.');
-        await app.open(tester, '/appointments/a1/rate');
-        await tester.tap(button('Yes, I agreed'));
-        await tester.pumpAndSettle();
-        expect(find.text('This has already been settled.'), findsOneWidget);
-      });
-
-      testWidgets('waits for the client in My sessions and opens the question', (tester) async {
-        final app = TestApp(appointments: [early]);
-        await app.open(tester, '/appointments');
-        await tester.tap(find.text('Ended early'));
-        await tester.pumpAndSettle();
-        expect(find.text('23 hrs left'), findsOneWidget);
-        await tester.tap(button('Answer'));
-        await tester.pumpAndSettle();
-        expect(app.location(tester), '/appointments/a1/rate');
-      });
-
-      testWidgets('after the 24 hrs it is an ordinary review', (tester) async {
-        final late = copy(done, earlyEnd: EarlyEnd(state: 'asked', minutes: 20, answerBy: testNow));
-        await TestApp(appointments: [late]).open(tester, '/appointments/a1/rate');
-        expect(find.text('How did the session feel?'), findsOneWidget);
-      });
+      final app = TestApp(appointments: [early]);
+      await app.open(tester, '/appointments/a1/rate');
+      expect(find.text('How did the session feel?'), findsOneWidget);
+      expect(find.textContaining('agree'), findsNothing);
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Dr. Khan left 20 min early. Rs 1,200 is refunded for the time you missed'), findsOneWidget);
+      expect(app.appointmentsRepo.calls, isEmpty);
     });
 
     testWidgets('rating is optional', (tester) async {

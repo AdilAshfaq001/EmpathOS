@@ -70,8 +70,9 @@ String notificationText(AppNotification n) {
         _ => "Something went wrong on our side during your session$on.$refund",
       };
     case 'session_ended' when p['early'] is num:
-      return 'Your session with ${name('therapist', 'your therapist')} ended ${p['early']} min early. '
-          'Did you agree to that?';
+      final back = (p['refund'] as num?)?.toInt() ?? 0;
+      return '${name('therapist', 'Your therapist')} left your session ${p['early']} min early.'
+          '${back == 0 ? '' : ' ${fmtFee(back)} is being refunded for the time you missed.'}';
     case 'session_ended':
       return 'Your session with ${name('therapist', 'your therapist')} has ended. How did it go?';
     default:

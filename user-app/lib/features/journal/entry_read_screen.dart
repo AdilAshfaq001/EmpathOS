@@ -168,7 +168,7 @@ class _Read extends ConsumerWidget {
                     ),
                     child: Row(
                       children: [
-                        Icon(shared ? Icons.share_outlined : Icons.lock_outline, color: J.blue, size: 21),
+                        Icon(shared ? Icons.share_outlined : Icons.lock_outline, color: J.accent, size: 21),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(

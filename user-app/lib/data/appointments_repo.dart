@@ -51,8 +51,8 @@ abstract class AppointmentsRepository {
   /// One public review per completed session; the words are optional.
   Future<void> rate(String aid, int stars, {String text = ''});
 
-  /// Whether ending the session early was fine with the client. Once only.
-  Future<void> answerEarlyEnd(String aid, {required bool agreed});
+  /// The client's answer, in the call, when the therapist asks to end early.
+  Future<void> answerEndRequest(String aid, {required bool agreed});
 }
 
 /// Reads from Firestore; every change goes through the backend, because the
@@ -130,6 +130,6 @@ class ApiAppointmentsRepository implements AppointmentsRepository {
       _api.post('/appointments/$aid/rating', {'stars': stars, 'text': text.trim()});
 
   @override
-  Future<void> answerEarlyEnd(String aid, {required bool agreed}) =>
-      _api.post('/appointments/$aid/early-end', {'agreed': agreed});
+  Future<void> answerEndRequest(String aid, {required bool agreed}) =>
+      _api.post('/appointments/$aid/end-answer', {'agreed': agreed});
 }

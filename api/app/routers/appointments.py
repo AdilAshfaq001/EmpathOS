@@ -296,14 +296,18 @@ def presence(aid: str, p: Principal = Depends(participant)):
 
 @router.post("/{aid}/end")
 def end(aid: str, p: Principal = Depends(verified_therapist)):
-    """Only the therapist ends a session: status Completed, the room is closed
-    and its tokens stop working. The notebook stays open."""
+    """Only the therapist ends a session: status Completed, the room is closed and its
+    tokens stop working. The notebook stays open. Ending more than 5 minutes early needs
+    the client's yes in the call, or the client gone for 5 minutes (booking.end_check);
+    then this returns {"status": "asked", "until"} and the client answers in the app."""
     a = _own(aid, p)
+    known = True
     if a["status"] in (ap.READY, ap.IN_PROGRESS) and video.configured():
         try:
-            ap.sync_presence(aid)
+            ap.sync_presence(aid)  # who is in the call comes from LiveKit, never from the apps
         except video.VideoUnavailable:
-            pass
+            known = False
+    grace = timedelta(minutes=ap.config()["graceMin"])
 
     @transactional
     def run(tx):
@@ -313,17 +317,31 @@ def end(aid: str, p: Principal = Depends(verified_therapist)):
                            "as a no-show 15 minutes after the start time.")
         if cur["status"] != ap.IN_PROGRESS:
             raise Conflict(_ENDED.get(cur["status"], "This session isn't running."))
-        fields = booking.finish_fields(tx, aid, cur, ap.now())
+        at = ap.now()
+        kind, how = booking.end_check(cur, at, grace, known)
+        if kind == "ask":
+            r = cur.get("endRequest") or {}
+            if not (r.get("state") == "asked" and at <= r["until"]):
+                r = {"state": "asked", "at": at, "until": at + rules.END_ASK_ANSWER}
+                tx.update(_aref(aid), {"endRequest": r, "updatedAt": SERVER_TIMESTAMP})
+                tx.set(_aref(aid).collection("events").document(),
+                       {"type": "end_asked", "who": "therapist", "at": at, "source": "api"})
+            return cur, "asked", r
+        fields = booking.finish_fields(tx, aid, cur, at, how)
         tx.update(_aref(aid), {"status": ap.COMPLETED, "endedAt": SERVER_TIMESTAMP, "endedBy": "therapist",
                                "presence": {s: False for s in ap.SIDES}, **fields, "updatedAt": SERVER_TIMESTAMP})
         tx.set(_aref(aid).collection("events").document(),
-               {"type": "ended", "who": "therapist", "at": ap.now(), "source": "api"})
-        return cur, (fields.get("earlyEnd") or {}).get("minutes")
+               {"type": "ended", "who": "therapist", "at": at, "source": "api"})
+        return cur, "ended", (fields.get("earlyEnd") or {}).get("minutes")
 
     try:
-        cur, early = run(db().transaction())
+        cur, kind, extra = run(db().transaction())
     except Conflict as c:
         raise HTTPException(409, c.msg)
+    except booking.Refused as e:
+        raise HTTPException(409, str(e))
+    if kind == "asked":
+        return {"status": "asked", "until": extra["until"]}
     closed = True
     if video.configured():
         try:
@@ -331,22 +349,22 @@ def end(aid: str, p: Principal = Depends(verified_therapist)):
         except Exception:  # the status is already Completed, which blocks new joins
             closed = False
     ap.notify(cur["userId"], "session_ended", {"appointmentId": aid, "therapist": cur.get("therapistName"),
-                                               "when": ap.local_label(cur["start"]), "early": early})
+                                               "when": ap.local_label(cur["start"]), "early": None})
     reliability.refresh(cur["therapistId"], ap.now())
-    return {"status": ap.COMPLETED, "roomClosed": closed, "early": early}
+    return {"status": ap.COMPLETED, "roomClosed": closed, "early": extra}
 
 
-class EarlyEndIn(BaseModel):
+class EndAnswerIn(BaseModel):
     agreed: bool
 
 
-@router.post("/{aid}/early-end")
+@router.post("/{aid}/end-answer")
 @refusals
-def early_end(aid: str, body: EarlyEndIn, p: Principal = Depends(app_user)):
-    """The therapist ended the session early: did the client agree to that?"""
+def end_answer(aid: str, body: EndAnswerIn, p: Principal = Depends(app_user)):
+    """The client, in the call: is it okay for the therapist to end the session now?"""
     if _load(aid)["userId"] != p.uid:
         raise HTTPException(404, "Appointment not found.")
-    return booking.answer_early_end(aid, body.agreed)
+    return booking.answer_end(aid, body.agreed)
 
 
 # ---------------------------------------------------------------- reviews

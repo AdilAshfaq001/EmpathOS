@@ -291,24 +291,35 @@ class Money {
       : Money(paid: _int(v['paid']) ?? 0, refund: _int(v['refund']) ?? 0, refundBy: asDate(v['refundBy']));
 }
 
-/// The therapist ended the session before its planned end. The client is asked
-/// whether that was fine with them; the payment is held until they say.
+/// The session ended before its planned end: the client agreed in the call,
+/// had left the call, or the therapist walked out and the client stayed (then
+/// the missed time is refunded).
 class EarlyEnd {
-  const EarlyEnd({required this.state, required this.minutes, this.refund = 0, this.answerBy});
+  const EarlyEnd({required this.state, required this.minutes, this.refund = 0});
 
-  final String state; // asked | agreed | not_agreed | no_answer
+  final String state; // agreed | client_left | walked_out (older: settled, not_agreed)
   final int minutes;
-  final int refund; // what the client gets back if they didn't agree
-  final DateTime? answerBy;
+  final int refund; // what the client gets back after a walk-out
+
+  bool get refunded => (state == 'walked_out' || state == 'not_agreed') && refund > 0;
 
   static EarlyEnd? fromMap(Object? v) => v is! Map
       ? null
-      : EarlyEnd(
-          state: _str(v['state']),
-          minutes: _int(v['minutes']) ?? 0,
-          refund: _int(v['refund']) ?? 0,
-          answerBy: asDate(v['answerBy']),
-        );
+      : EarlyEnd(state: _str(v['state']), minutes: _int(v['minutes']) ?? 0, refund: _int(v['refund']) ?? 0);
+}
+
+/// The therapist asked, during the call, to end the session early. The client
+/// answers in the call before [until]; no answer counts as "no".
+class EndRequest {
+  const EndRequest({required this.state, this.until});
+
+  final String state; // asked | declined | agreed
+  final DateTime? until;
+
+  bool open(DateTime now) => state == 'asked' && (until?.isAfter(now) ?? false);
+
+  static EndRequest? fromMap(Object? v) =>
+      v is! Map ? null : EndRequest(state: _str(v['state']), until: asDate(v['until']));
 }
 
 class Appointment {
@@ -341,6 +352,7 @@ class Appointment {
     this.cancelReason = '',
     this.noShowBy = '',
     this.earlyEnd,
+    this.endRequest,
   });
 
   final String id;
@@ -371,6 +383,7 @@ class Appointment {
   final String cancelReason;
   final String noShowBy; // user | therapist | both | unknown
   final EarlyEnd? earlyEnd;
+  final EndRequest? endRequest;
 
   static Appointment? fromMap(String id, Map<String, dynamic> d) {
     final start = asDate(d['start']), end = asDate(d['end']);
@@ -405,6 +418,7 @@ class Appointment {
       cancelReason: _str(d['cancelReason']),
       noShowBy: _str(d['noShowBy']),
       earlyEnd: EarlyEnd.fromMap(d['earlyEnd']),
+      endRequest: EndRequest.fromMap(d['endRequest']),
     );
   }
 
@@ -422,11 +436,7 @@ class Appointment {
   bool needsClient(DateTime now) =>
       status == ApptStatus.offered ||
       status == ApptStatus.accepted ||
-      asksEarlyEnd(now) ||
       (isBooked(now) && ((change?.offered ?? false) || hasLockedRate(now)));
-
-  /// The session ended early and the client can still say if they agreed.
-  bool asksEarlyEnd(DateTime now) => earlyEnd?.state == 'asked' && (earlyEnd!.answerBy?.isAfter(now) ?? true);
 
   bool get canRate => status == ApptStatus.completed && rating == null;
 }

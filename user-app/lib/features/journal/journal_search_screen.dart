@@ -79,8 +79,8 @@ class _SearchState extends ConsumerState<_Search> {
         selected: on,
         button: true,
         child: Material(
-          color: on ? J.blue : J.card,
-          shape: StadiumBorder(side: BorderSide(color: on ? J.blue : J.chipLine)),
+          color: on ? J.accent : J.card,
+          shape: StadiumBorder(side: BorderSide(color: on ? J.accent : J.chipLine)),
           child: InkWell(
             customBorder: const StadiumBorder(),
             onTap: () => setState(() => on ? _filters.remove(f) : _filters.add(f)),
@@ -154,7 +154,7 @@ class _SearchState extends ConsumerState<_Search> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
-                    borderSide: const BorderSide(color: J.blue, width: 1.6),
+                    borderSide: const BorderSide(color: J.accent, width: 1.6),
                   ),
                 ),
               ),

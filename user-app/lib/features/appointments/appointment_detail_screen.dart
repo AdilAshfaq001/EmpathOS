@@ -83,7 +83,7 @@ class _DetailState extends ConsumerState<_Detail> {
       ApptStatus.accepted => _accepted(now),
       ApptStatus.confirmed || ApptStatus.ready => a.change == null ? _booked(now) : _changing(now),
       ApptStatus.inProgress => _running(now),
-      ApptStatus.completed => a.asksEarlyEnd(now) ? _endedEarly(now) : _completed(),
+      ApptStatus.completed => _completed(),
       _ => _closed(now),
     };
     final step = switch (a.status) { ApptStatus.pending => 0, ApptStatus.offered => 1, ApptStatus.accepted => 2, _ => null };
@@ -364,22 +364,6 @@ class _DetailState extends ConsumerState<_Detail> {
         foot: _joinFoot(now),
       );
 
-  _View _endedEarly(DateTime now) => (
-        body: [
-          StatusCard(
-            Mood.act,
-            Ic.clock,
-            'Your session ended ${a.earlyEnd!.minutes} min early',
-            text: 'Tell us if you agreed to that.',
-            left: a.earlyEnd!.answerBy == null ? null : '${fmtSpan(a.earlyEnd!.answerBy!.difference(now))} left',
-          ),
-        ],
-        acts: const [],
-        foot: [
-          FilledButton(onPressed: () => context.go('/appointments/${a.id}/rate'), child: const Text('Answer')),
-        ],
-      );
-
   _View _completed() => (
         body: [
           StatusCard(
@@ -388,10 +372,10 @@ class _DetailState extends ConsumerState<_Detail> {
             'Session completed',
             text: a.rating == null ? null : 'You gave it ${a.rating} ${a.rating == 1 ? 'star' : 'stars'}.',
           ),
-          if (a.earlyEnd?.state == 'not_agreed')
-            Notice("It ended ${a.earlyEnd!.minutes} min early and you didn't agree. "
-                '${fmtFee(a.money?.refund ?? a.earlyEnd!.refund)} is refunded'
-                '${a.money?.refundBy == null ? '.' : ' by ${fmtDay(a.money!.refundBy!)}.'}'),
+          if (a.earlyEnd?.refunded ?? false)
+            Notice("${shortName(a.therapistName)} left ${a.earlyEnd!.minutes} min early. "
+                '${fmtFee(a.money?.refund ?? a.earlyEnd!.refund)} is refunded for the time you missed'
+                '${a.money?.refundBy == null ? '.' : ', by ${fmtDay(a.money!.refundBy!)}.'}'),
         ],
         acts: const [],
         foot: [

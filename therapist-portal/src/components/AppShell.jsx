@@ -1,7 +1,8 @@
-import { Suspense } from 'react'
+import { Suspense, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import Icon, { Logo } from './Icon'
 import { Alert, Avatar, Loading } from './ui'
+import SignOutModal from './SignOutModal'
 import { useSession } from '../auth/session'
 import { PROFESSION, fmtDate } from '../lib/format'
 import { agreedToRules, suspension, toAnswer, useNow, useTherapistAppointments } from '../lib/appointments'
@@ -21,6 +22,29 @@ const ADMIN_NAV = [
   ['/admin/audit', 'list', 'Audit log'],
   ['/admin/settings', 'lock', 'Account and security'],
 ]
+
+const SIDE_KEY = 'empathos.sidebar'
+
+/** The sidebar's collapsed state, remembered in this browser. */
+function useCollapsed() {
+  const [collapsed, set] = useState(() => {
+    try {
+      return window.localStorage.getItem(SIDE_KEY) === 'collapsed'
+    } catch {
+      return false
+    }
+  })
+  const toggle = () =>
+    set((c) => {
+      try {
+        window.localStorage.setItem(SIDE_KEY, c ? 'open' : 'collapsed')
+      } catch {
+        // private mode: the choice lasts for this visit only
+      }
+      return !c
+    })
+  return [collapsed, toggle]
+}
 
 /** Why clients can't send new requests right now, on the pages about bookings. */
 function BookingNotice({ t, now }) {
@@ -62,26 +86,37 @@ export default function AppShell({ admin }) {
   const items = admin ? ADMIN_NAV : THERAPIST_NAV
   const name = admin ? s.user?.displayName || 'Admin' : s.therapist?.profile?.fullName || ''
   const sub = admin ? 'Verification team' : PROFESSION[s.therapist?.profession]?.label || ''
+  const [collapsed, toggle] = useCollapsed()
+  const [askOut, setAskOut] = useState(false)
 
   return (
-    <div className="shell">
+    <div className={`shell${collapsed ? ' slim' : ''}`}>
       <aside className="ws">
         <div className="wlogo">
           <Logo size={28} />
           <span>EmpathOS</span>
           {admin && <em>Admin</em>}
+          <button
+            className="ib wtog"
+            onClick={toggle}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            <Icon name="panel" size={18} />
+          </button>
         </div>
         <nav>
           {items.map(([to, icon, label]) => {
             const locked = !admin && !verified && !['/profile', '/settings'].includes(to)
             return locked ? (
-              <span key={to} className="navl locked" title="Available once you're verified">
+              <span key={to} className="navl locked" title={`${label}: available once you're verified`}>
                 <Icon name={icon} size={19} />
                 <span>{label}</span>
                 <Icon name="lock" size={14} className="mu" />
               </span>
             ) : (
-              <NavLink key={to} to={to} end={to === '/admin'} className={({ isActive }) => `navl${isActive ? ' on' : ''}`}>
+              <NavLink key={to} to={to} end={to === '/admin'} title={collapsed ? label : undefined} className={({ isActive }) => `navl${isActive ? ' on' : ''}`}>
                 <Icon name={icon} size={19} />
                 <span>{label}</span>
                 {to === '/appointments' && requests > 0 && <b className="nb" aria-label={`${requests} to answer`}>{requests}</b>}
@@ -89,19 +124,19 @@ export default function AppShell({ admin }) {
             )
           })}
           {!admin && !verified && (
-            <NavLink to="/onboarding/status" className={({ isActive }) => `navl${isActive ? ' on' : ''}`}>
+            <NavLink to="/onboarding/status" title={collapsed ? 'Verification' : undefined} className={({ isActive }) => `navl${isActive ? ' on' : ''}`}>
               <Icon name="shield" size={19} />
               <span>Verification</span>
             </NavLink>
           )}
         </nav>
         <div className="wsf">
-          <Avatar name={name} size={34} color={admin ? '#e5ded3' : '#e2def0'} />
+          <Avatar name={name} size={34} color={admin ? '#e5ded3' : '#ece9f7'} />
           <div>
             <strong>{name}</strong>
             <small>{sub}</small>
           </div>
-          <button className="ib" onClick={() => s.signOut()} title="Sign out" aria-label="Sign out">
+          <button className="ib" onClick={() => setAskOut(true)} title="Sign out" aria-label="Sign out">
             <Icon name="out" size={18} />
           </button>
         </div>
@@ -112,16 +147,34 @@ export default function AppShell({ admin }) {
           <Outlet context={{ appts }} />
         </Suspense>
       </main>
+      {askOut && <SignOutModal onClose={() => setAskOut(false)} />}
     </div>
   )
 }
 
-export function PageHeader({ title, crumb, sub, right }) {
+/** A small sign that the page shows what was last loaded while the fresh copy comes in. */
+export function Updating({ on }) {
+  return (
+    <span className={`upd${on ? ' on' : ''}`} role="status" aria-live="polite">
+      {on && (
+        <>
+          <span className="spin" aria-hidden="true" />
+          Updating…
+        </>
+      )}
+    </span>
+  )
+}
+
+export function PageHeader({ title, crumb, sub, right, updating }) {
   return (
     <header className="wt">
       <div>
         {crumb && <small>{crumb}</small>}
-        <h2>{title}</h2>
+        <div className="wth">
+          <h2>{title}</h2>
+          {updating !== undefined && <Updating on={updating} />}
+        </div>
         {sub && <p>{sub}</p>}
       </div>
       <div className="wtr">{right}</div>

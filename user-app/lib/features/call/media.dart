@@ -155,7 +155,7 @@ class LiveKitMediaPreview extends MediaPreview {
   Widget? buildVideo() {
     final v = _video;
     if (v == null) return null;
-    return VideoTrackRenderer(v, fit: VideoViewFit.cover, mirrorMode: VideoViewMirrorMode.mirror);
+    return VideoTrackRenderer(v, fit: VideoViewFit.contain, mirrorMode: VideoViewMirrorMode.mirror);
   }
 
   @override

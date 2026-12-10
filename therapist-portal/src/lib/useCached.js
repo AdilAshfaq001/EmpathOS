@@ -15,29 +15,32 @@ const GONE = [401, 403, 404]
  * `load()`'s answer, first the last known one and then the fresh one.
  * `keep(answer)` is the part worth keeping: leave out notes and anything a client
  * shared, because they may have stopped sharing it since.
+ * `updating` is true while the last known answer shows and the fresh one is on its way.
  */
 export function useCached(key, load, keep = (x) => x) {
   const fns = useRef({ load, keep })
   useEffect(() => {
     fns.current = { load, keep }
   })
-  const [state, setState] = useState({ key: null, data: null, error: '', status: 0 })
+  const [state, setState] = useState({ key: null, data: null, error: '', status: 0, updating: false })
   useEffect(() => {
     let live = true
     const mine = store
     fns.current.load().then(
       (data) => {
         mine.set(key, fns.current.keep(data))
-        if (live) setState({ key, data, error: '', status: 0 })
+        if (live) setState({ key, data, error: '', status: 0, updating: false })
       },
       (e) => {
         if (GONE.includes(e.status)) mine.delete(key)
-        if (live) setState({ key, data: mine.get(key) ?? null, error: e.message, status: e.status || 0 })
+        if (live) setState({ key, data: mine.get(key) ?? null, error: e.message, status: e.status || 0, updating: false })
       },
     )
     return () => {
       live = false
     }
   }, [key])
-  return state.key === key ? state : { key, data: store.get(key) ?? null, error: '', status: 0 }
+  if (state.key === key) return state
+  const data = store.get(key) ?? null
+  return { key, data, error: '', status: 0, updating: data !== null }
 }

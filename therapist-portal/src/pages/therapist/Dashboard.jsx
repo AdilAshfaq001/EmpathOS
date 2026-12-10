@@ -291,23 +291,25 @@ export default function Dashboard() {
           <Kpi n={waiting} label={`request${waiting === 1 ? '' : 's'} to answer`} sub={lists.pay.length ? `${lists.pay.length} waiting for payment` : waiting ? 'waiting for you' : 'all answered'} />
           <Kpi n={completedMonth} label="completed this month" sub={monthName(month, 'long')} />
         </div>
-        <div className="g2w">
-          <Panel title="Today" right={<Link to="/appointments?tab=upcoming" className="sm">All appointments</Link>}>
-            <Today rows={todays} now={now} />
-            {held > 0 && <p className="wp sm">EmpathOS is holding {rupees(held)} for your booked sessions. It's paid to you after each one.</p>}
-          </Panel>
-          <Panel title="Needs your attention" right={attention.length ? <Chip tone="new">{attention.length}</Chip> : null}>
-            <Attention items={attention} />
-          </Panel>
-        </div>
-        <div className="g2w">
-          <Panel title="Sessions per month">
-            <MonthlyChart data={months} />
-            <p className="wp sm">Scheduled counts booked sessions, including no-shows. Cancelled sessions and declined requests are left out.</p>
-          </Panel>
-          <Panel title="Shared with you this week" right={<Link to="/clients" className="sm">All clients</Link>}>
-            <RecentShares />
-          </Panel>
+        <div className="dgrid">
+          <div className="dcol">
+            <Panel className="dtoday" title="Today" right={<Link to="/appointments?tab=upcoming" className="sm">All appointments</Link>}>
+              <Today rows={todays} now={now} />
+              {held > 0 && <p className="wp sm">EmpathOS is holding {rupees(held)} for your booked sessions. It's paid to you after each one.</p>}
+            </Panel>
+            <Panel className="dchart" title="Sessions per month">
+              <MonthlyChart data={months} />
+              <p className="wp sm">Scheduled counts booked sessions, including no-shows. Cancelled sessions and declined requests are left out.</p>
+            </Panel>
+          </div>
+          <div className="dcol">
+            <Panel className="datt" title="Needs your attention" right={attention.length ? <Chip tone="new">{attention.length}</Chip> : null}>
+              <Attention items={attention} />
+            </Panel>
+            <Panel className="dshare" title="Shared with you this week" right={<Link to="/clients" className="sm">All clients</Link>}>
+              <RecentShares />
+            </Panel>
+          </div>
         </div>
       </div>
     </>

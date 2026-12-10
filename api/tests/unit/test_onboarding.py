@@ -89,12 +89,18 @@ def test_totp_replay_backup_codes_and_lockout(world):
     assert verify(pyotp.TOTP(secret).at(time.time() + 30)).status_code == 200
     r = verify(backup[0].upper())
     assert r.status_code == 200 and r.json()["usedBackupCode"] and r.json()["backupCodesLeft"] == 9
-    assert verify(backup[0]).status_code == 400  # single use
-    for _ in range(3):
-        verify("000000")
+    r = verify(backup[0])  # single use, and it says so
+    assert r.status_code == 400 and "already been used" in r.json()["detail"]
+    r = verify("zzzz-zzzz")
+    assert r.status_code == 400 and r.json()["detail"].startswith("That backup code didn't work")
+    assert "3 tries left" in r.json()["detail"]
     r = verify("000000")
-    assert r.status_code == 400
-    assert verify(pyotp.TOTP(secret).now()).status_code == 429  # locked after 5 failures
+    assert r.status_code == 400 and r.json()["detail"].startswith("That code didn't work. Check your authenticator")
+    assert "2 tries left" in r.json()["detail"]
+    verify("000000")
+    r = verify("000000")  # the 5th wrong code pauses it straight away
+    assert r.status_code == 429 and "paused for 5 minutes" in r.json()["detail"]
+    assert verify(pyotp.TOTP(secret).now()).status_code == 429  # even a right code waits
 
 
 def test_staff_routes_need_the_mfa_claim(world):
@@ -120,7 +126,8 @@ def test_backup_codes_can_be_regenerated_with_a_fresh_code(world):
     r = world.api.post("/auth/mfa/backup-codes", headers=world.h(mtok),
                        json={"code": pyotp.TOTP(secret).at(time.time() + 30)})
     assert r.status_code == 200 and len(r.json()["backupCodes"]) == 10
-    assert world.api.post("/auth/mfa/verify", headers=world.h(tok), json={"code": backup[1]}).status_code == 400
+    r = world.api.post("/auth/mfa/verify", headers=world.h(tok), json={"code": backup[1]})
+    assert r.status_code == 400 and "didn't work" in r.json()["detail"]  # old codes are gone, not "used"
 
 
 def test_credential_files_and_submission(world):

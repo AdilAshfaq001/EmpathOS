@@ -8,7 +8,7 @@ import PageEditor from '../../components/notebook/PageEditor'
 import { FollowUps, PinnedSummary } from '../../components/notebook/parts'
 import { toDate } from '../../lib/format'
 import {
-  BUILTIN_TEMPLATES,
+  allTemplates,
   FREE_PAGE_SUGGESTIONS,
   findTemplate,
   nbApi,
@@ -56,7 +56,7 @@ function NewPageModal({ nid, pages, custom, onClose, onCreated }) {
         <label className="fld">
           <span>Start from</span>
           <select className="inp" value={template} onChange={(e) => setTemplate(e.target.value)}>
-            {[...BUILTIN_TEMPLATES, ...custom].map((t) => (
+            {allTemplates(custom).map((t) => (
               <option key={t.name} value={t.name}>
                 {t.name === 'Blank' ? 'A blank page' : `${t.name} template`}
               </option>
@@ -159,7 +159,7 @@ export default function Notebook() {
                 key={pid}
                 nid={nid}
                 pid={pid}
-                templates={tpls.rows}
+                templates={tpls.rows} defaultId={tpls.defaultId}
                 nb={nb}
                 onChanged={reload}
                 now={now}

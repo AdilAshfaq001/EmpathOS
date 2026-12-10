@@ -42,18 +42,48 @@ describe('weekly hours', () => {
   }
   const day = (name) => within(screen.getByRole('group', { name }))
 
-  it('sets a time with the hour, the minutes and the AM/PM switch', async () => {
+  it('sets a time with the hour and minute buttons and the AM/PM switch', async () => {
     render(<Week start={{ tue: [{ start: '09:00', end: '12:00' }] }} />)
     expect(day('Tuesday').getByText('3 sessions')).toBeInTheDocument()
     const start = within(day('Tuesday').getByRole('group', { name: 'Tuesday start' }))
     await userEvent.click(start.getByRole('button', { name: 'PM' }))
-    expect(day('Tuesday').getByRole('status')).toHaveTextContent('the end must be after the start')
+    // 9 PM to 12 PM would be a 15-hour night: most likely AM and PM mixed up
+    expect(day('Tuesday').getByRole('status')).toHaveTextContent('hours that run past midnight must end before noon. Check AM and PM.')
     const end = within(day('Tuesday').getByRole('group', { name: 'Tuesday end' }))
-    await userEvent.selectOptions(end.getByLabelText(/hour/), '11')
-    await userEvent.selectOptions(end.getByLabelText(/minutes/), '30')
+    await userEvent.click(end.getByRole('button', { name: /Tuesday end: 12:00\. Change the time/ }))
+    const pop = within(screen.getByRole('dialog', { name: 'Tuesday end time' }))
+    await userEvent.click(pop.getByRole('button', { name: '11' }))
+    await userEvent.click(pop.getByRole('button', { name: ':30' }))
+    expect(screen.queryByRole('dialog', { name: 'Tuesday end time' })).not.toBeInTheDocument()
     await userEvent.click(end.getByRole('button', { name: 'PM' }))
     expect(saved.tue).toEqual([{ start: '21:00', end: '23:30' }])
     expect(day('Tuesday').getByText('2 sessions')).toBeInTheDocument()
+  })
+
+  it('takes hours that run past midnight, and keeps the next day clear of them', async () => {
+    render(<Week start={{ fri: [{ start: '22:30', end: '02:00' }], sat: [{ start: '01:00', end: '04:00' }] }} />)
+    expect(day('Friday').queryByRole('status')).not.toBeInTheDocument()
+    expect(day('Friday').getByText('next day')).toBeInTheDocument()
+    expect(day('Friday').getByText('3 sessions')).toBeInTheDocument() // 10:30, 11:30 and 12:30
+    expect(day('Saturday').getByRole('status')).toHaveTextContent("Friday's hours run until 2:00 AM, so these can't start before then.")
+    const start = within(day('Saturday').getByRole('group', { name: 'Saturday start' }))
+    await userEvent.click(start.getByRole('button', { name: /Saturday start: 1:00\. Change the time/ }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Saturday start time' })).getByRole('button', { name: '2' }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Saturday start time' })).getByRole('button', { name: ':00' }))
+    expect(saved.sat).toEqual([{ start: '02:00', end: '04:00' }])
+    expect(day('Saturday').queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('moves a time by 5 minutes with the arrow keys and closes the panel with Escape', async () => {
+    render(<Week start={{ fri: [{ start: '09:00', end: '12:00' }] }} />)
+    const field = day('Friday').getByRole('button', { name: /Friday start: 9:00/ })
+    field.focus()
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}')
+    expect(saved.fri[0].start).toBe('09:10')
+    await userEvent.click(day('Friday').getByRole('button', { name: /Friday start: 9:10/ }))
+    expect(screen.getByRole('dialog', { name: 'Friday start time' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Friday start time' })).not.toBeInTheDocument()
   })
 
   it('copies any day to any other days', async () => {

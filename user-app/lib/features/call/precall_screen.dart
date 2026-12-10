@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -142,10 +144,8 @@ class _PreCallScreenState extends ConsumerState<PreCallScreen> {
         ],
       ),
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(18),
+        _PreviewBox(
           child: Container(
-            height: 300,
             color: AppColors.callBg,
             child: Stack(
               fit: StackFit.expand,
@@ -260,6 +260,33 @@ class _LevelMeter extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The camera preview at the camera's own shape (3:4 upright, 4:3 sideways),
+/// at most about half the screen tall and centred, so the whole picture shows.
+class _PreviewBox extends StatelessWidget {
+  const _PreviewBox({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final aspect = screen.height >= screen.width ? 3 / 4 : 4 / 3;
+    final maxH = math.max(240.0, screen.height * 0.5);
+    return LayoutBuilder(
+      builder: (context, c) {
+        final w = math.min(c.maxWidth, maxH * aspect);
+        return Center(
+          child: ClipRRect(
+            key: const ValueKey('camera-preview'),
+            borderRadius: BorderRadius.circular(18),
+            child: SizedBox(width: w, height: w / aspect, child: child),
+          ),
+        );
+      },
     );
   }
 }

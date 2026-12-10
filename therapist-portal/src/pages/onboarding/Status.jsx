@@ -4,6 +4,7 @@ import Icon from '../../components/Icon'
 import { Alert, Badge, Panel, Timeline } from '../../components/ui'
 import { fmtDateTime, PROFESSION } from '../../lib/format'
 import { useSession } from '../../auth/session'
+import { CredentialsForm } from './Credentials'
 
 export default function Status() {
   const s = useSession()
@@ -42,6 +43,35 @@ export default function Status() {
             </div>
             <div>
               <Link className="btn sec" to="/profile">Edit my profile</Link>
+            </div>
+          </Panel>
+        )}
+        {status === 'Needs more information' && (
+          <>
+            <Panel>
+              <h3 className="h3">The review team needs more information</h3>
+              <p className="wp">
+                Your application is paused until you update it. Change what the reviewer asked for below, then send it
+                again. Uploaded documents are kept, so only replace the ones that need it.
+              </p>
+              {t.decisionReason && (
+                <blockquote className="rvq">
+                  <small>From the reviewer</small>
+                  {t.decisionReason}
+                </blockquote>
+              )}
+            </Panel>
+            <Panel title="Your credentials">
+              <CredentialsForm inPortal />
+            </Panel>
+          </>
+        )}
+        {status === 'Draft' && (
+          <Panel>
+            <h3 className="h3">Your application isn't sent yet</h3>
+            <p className="wp">Add your credentials and documents, then send them for review.</p>
+            <div>
+              <Link className="btn pri" to="/onboarding/credentials">Finish my application</Link>
             </div>
           </Panel>
         )}

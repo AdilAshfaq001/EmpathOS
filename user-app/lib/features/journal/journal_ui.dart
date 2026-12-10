@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 /// The journal's look, from files/Journal/EmpathOS Journal mockups.html:
-/// Nunito, a warm paper background, white cards with a soft line, one blue.
+/// Nunito, a warm paper background, white cards with a soft line, the logo's lavender.
 abstract final class J {
   static const font = 'Nunito';
 
@@ -16,11 +16,12 @@ abstract final class J {
   static const line = Color(0xFFEBE6DE);
   static const chipLine = Color(0xFFDCD5CA);
   static const dashed = Color(0xFFCFC7BA);
-  static const blue = Color(0xFF3B6E8F);
-  static const blueDark = Color(0xFF2C5873);
-  static const blueTint = Color(0xFFE2EDF3);
-  static const selectTint = Color(0xFFF1F6F9);
-  static const tool = Color(0xFFEEF2F5);
+  // the logo's lavender, as in the rest of the app and the portal
+  static const accent = Color(0xFF6B5CA5);
+  static const accentDark = Color(0xFF54478A);
+  static const accentTint = Color(0xFFECE9F6);
+  static const selectTint = Color(0xFFF5F3FA);
+  static const tool = Color(0xFFF0EEF5);
   static const key = Color(0xFFF2EFE9);
   static const bookmark = Color(0xFFC47628); // the mockup's orange, deep enough to read as an icon
   static const danger = Color(0xFFB3374C);
@@ -29,7 +30,7 @@ abstract final class J {
   static const dot = Color(0xFFE6E0D6);
 
   /// Placeholder colours for photos that haven't loaded.
-  static const photoTints = [Color(0xFFC9D8C5), Color(0xFFE7CDB8), Color(0xFFCFD9E4)];
+  static const photoTints = [Color(0xFFC9D8C5), Color(0xFFE7CDB8), Color(0xFFD9D3EA)];
 
   static const hPad = 20.0;
 
@@ -64,7 +65,7 @@ abstract final class J {
         )
         .apply(fontFamily: font, bodyColor: ink, displayColor: ink),
     primaryTextTheme: base.primaryTextTheme.apply(fontFamily: font),
-    colorScheme: base.colorScheme.copyWith(primary: blue, surface: paper, onSurface: ink),
+    colorScheme: base.colorScheme.copyWith(primary: accent, surface: paper, onSurface: ink),
     // The journal's own buttons and fields: the booking screens' look different.
     textButtonTheme: const TextButtonThemeData(),
     filledButtonTheme: FilledButtonThemeData(
@@ -79,18 +80,18 @@ abstract final class J {
       fillColor: card,
       border: _field(const Color(0xFFE2DDD5), 1),
       enabledBorder: _field(const Color(0xFFE2DDD5), 1),
-      focusedBorder: _field(blue, 1.6),
+      focusedBorder: _field(accent, 1.6),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
     ),
     dividerTheme: const DividerThemeData(),
     textSelectionTheme: const TextSelectionThemeData(
-      cursorColor: blue,
+      cursorColor: accent,
       selectionColor: Color(0x553B6E8F),
-      selectionHandleColor: blue,
+      selectionHandleColor: accent,
     ),
     switchTheme: SwitchThemeData(
       thumbColor: const WidgetStatePropertyAll(Colors.white),
-      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? blue : chipLine),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? accent : chipLine),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     snackBarTheme: SnackBarThemeData(
@@ -184,8 +185,8 @@ class JButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = secondary ? J.tool : (danger ? J.danger : J.blue);
-    final fg = secondary ? J.blueDark : Colors.white;
+    final bg = secondary ? J.tool : (danger ? J.danger : J.accent);
+    final fg = secondary ? J.accentDark : Colors.white;
     return SizedBox(
       height: 52,
       width: double.infinity,
@@ -233,15 +234,15 @@ class SharedPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-    decoration: BoxDecoration(color: J.blueTint, borderRadius: BorderRadius.circular(99)),
+    decoration: BoxDecoration(color: J.accentTint, borderRadius: BorderRadius.circular(99)),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(Icons.share_outlined, size: 13, color: J.blueDark),
+        const Icon(Icons.share_outlined, size: 13, color: J.accentDark),
         const SizedBox(width: 5),
         Text(
           'Shared with therapist',
-          style: J.t(12, w: FontWeight.w700, c: J.blueDark),
+          style: J.t(12, w: FontWeight.w700, c: J.accentDark),
         ),
       ],
     ),
@@ -344,7 +345,7 @@ Future<bool> confirmJournal(
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: TextButton.styleFrom(
-              foregroundColor: danger ? J.danger : J.blue,
+              foregroundColor: danger ? J.danger : J.accent,
               textStyle: J.t(15.5, w: FontWeight.w800),
             ),
             child: Text(yes),

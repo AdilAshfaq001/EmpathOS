@@ -39,21 +39,39 @@ def _custom_token(uid: str) -> str:
     return token.decode() if isinstance(token, bytes) else token
 
 
+def _locked(mins: int) -> HTTPException:
+    return HTTPException(
+        429, f"Too many wrong codes. Two-step sign-in is paused for {mins} minute{'s' if mins > 1 else ''}. Try again then."
+    )
+
+
 def _check_lock(data: dict) -> None:
     until = data.get("lockedUntil")
     if until and until > datetime.now(timezone.utc):
-        mins = max(1, int((until - datetime.now(timezone.utc)).total_seconds() // 60) + 1)
-        raise HTTPException(429, f"Too many wrong codes. Try again in {mins} minute{'s' if mins > 1 else ''}.")
+        raise _locked(max(1, int((until - datetime.now(timezone.utc)).total_seconds() // 60) + 1))
 
 
-def _fail(uid: str, data: dict) -> HTTPException:
+# What went wrong, in the words the person needs (authenticator code, backup code, used backup code).
+FAIL_TEXT = {
+    "totp": "That code didn't work. Check your authenticator app and try again.",
+    "backup": "That backup code didn't work. Check it against the codes you saved and try again.",
+    "backup_used": "That backup code has already been used. Each code works once, so try another one.",
+}
+
+
+def _fail(uid: str, data: dict, kind: str = "totp") -> HTTPException:
+    """Count a wrong code. The last allowed one pauses two-step sign-in straight away."""
     s = get_settings()
     failures = int(data.get("failures", 0)) + 1
-    update = {"failures": failures}
     if failures >= s.mfa_max_failures:
-        update = {"failures": 0, "lockedUntil": datetime.now(timezone.utc) + timedelta(minutes=s.mfa_lock_minutes)}
-    _ref(uid).set(update, merge=True)
-    return HTTPException(400, "That code didn't work. Check your authenticator app and try again.")
+        _ref(uid).set({"failures": 0, "lockedUntil": datetime.now(timezone.utc) + timedelta(minutes=s.mfa_lock_minutes)}, merge=True)
+        return _locked(s.mfa_lock_minutes)
+    _ref(uid).set({"failures": failures}, merge=True)
+    left = s.mfa_max_failures - failures
+    text = FAIL_TEXT[kind]
+    if left <= 3:
+        text += f" {left} {'try' if left == 1 else 'tries'} left before it's paused for {s.mfa_lock_minutes} minutes."
+    return HTTPException(400, text)
 
 
 @router.get("/status")
@@ -134,10 +152,13 @@ def verify(body: CodeIn, p: Principal = Depends(staff_pre_mfa)):
 
     hashed = mfa.hash_code(p.uid, code)
     codes = list(data.get("backupCodes", []))
+    used = list(data.get("usedBackupCodes", []))
     if hashed not in codes:
-        raise _fail(p.uid, data)
+        raise _fail(p.uid, data, "backup_used" if hashed in used else "backup")
     codes.remove(hashed)
-    _ref(p.uid).update({"backupCodes": codes, "failures": 0, "lastVerifiedAt": SERVER_TIMESTAMP})
+    _ref(p.uid).update(
+        {"backupCodes": codes, "usedBackupCodes": used + [hashed], "failures": 0, "lastVerifiedAt": SERVER_TIMESTAMP}
+    )
     return {"customToken": _custom_token(p.uid), "usedBackupCode": True, "backupCodesLeft": len(codes)}
 
 
@@ -163,6 +184,6 @@ def regenerate_backup_codes(body: CodeIn, p: Principal = Depends(staff)):
         raise _fail(p.uid, data)
     codes = mfa.new_backup_codes()
     _ref(p.uid).update(
-        {"lastStep": step, "failures": 0, "backupCodes": [mfa.hash_code(p.uid, c) for c in codes]}
+        {"lastStep": step, "failures": 0, "backupCodes": [mfa.hash_code(p.uid, c) for c in codes], "usedBackupCodes": []}
     )
     return {"backupCodes": codes}

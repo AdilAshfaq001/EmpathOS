@@ -203,7 +203,7 @@ class _Timeline extends ConsumerWidget {
       _ => (const Color(0xFFE2A25F), AppColors.waitFg),
     };
     return Container(
-      color: first ? const Color(0xFFF5F9FB) : null,
+      color: first ? const Color(0xFFF7F6FB) : null,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: IntrinsicHeight(
         child: Row(

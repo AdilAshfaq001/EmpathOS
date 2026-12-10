@@ -157,7 +157,7 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
               decoration: BoxDecoration(color: J.paper, borderRadius: BorderRadius.circular(16)),
               child: Row(
                 children: [
-                  const Icon(Icons.folder_outlined, color: J.blueDark, size: 28),
+                  const Icon(Icons.folder_outlined, color: J.accentDark, size: 28),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
@@ -293,7 +293,7 @@ Future<bool> showShareSheet(BuildContext context, WidgetRef ref, List<JournalEnt
                                 ),
                                 Text(
                                   isShared(active, e.id) ? 'Already shared' : 'Will be shared',
-                                  style: J.t(13, w: FontWeight.w800, c: isShared(active, e.id) ? J.muted : J.blueDark),
+                                  style: J.t(13, w: FontWeight.w800, c: isShared(active, e.id) ? J.muted : J.accentDark),
                                 ),
                               ],
                             ),

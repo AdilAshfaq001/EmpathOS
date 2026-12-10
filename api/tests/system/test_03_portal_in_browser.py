@@ -205,11 +205,24 @@ def test_therapist_portal_end_to_end(servers, world, tmp_path):
             pg = live.api.get(f"/notebooks/{nid}/pages/{aid}", headers=t.h).json()
             assert "Talked about exam stress before finals." in pg["content"], pg["content"]
 
-            # ---- end the session: the room closes for the client too
-            page.get_by_role("button", name="End session", exact=True).click()
+            # ---- End is locked in the first 15 minutes (the no-show period)
+            expect(page.get_by_role("button", name="End session", exact=True)).to_be_disabled()
+            expect(page.get_by_text(re.compile("Sessions can't be ended in the first 15 minutes"))).to_be_visible()
+
+            # ---- as if the session had started 20 minutes ago: ending early asks Sara; she says yes
+            # in "the app", and the room closes for both
+            now = datetime.now(timezone.utc)
+            db().document(f"appointments/{aid}").update({"start": now - timedelta(minutes=20), "end": now + timedelta(minutes=30)})
+            end = page.get_by_role("button", name="End session", exact=True)
+            expect(end).to_be_enabled()
+            end.click()
             dialog = page.get_by_role("dialog", name="End the session?")
-            dialog.get_by_role("button", name="End session").click()
+            dialog.get_by_role("button", name="Ask Sara").click()
+            expect(page.get_by_text("Waiting for Sara's answer…")).to_be_visible()
+            r = live.api.post(f"/appointments/{aid}/end-answer", headers=sara.h, json={"agreed": True})
+            assert r.status_code == 200, r.text
             expect(page.get_by_role("heading", name="Session ended")).to_be_visible()
+            expect(page.get_by_text(re.compile("Sara.* agreed to end .* early"))).to_be_visible()
             snap("3-session-ended")
             assert peer.disconnected.wait(20), "the client is still in the room"
             assert wait_status(aid, "Completed", 10) == "Completed"
@@ -235,6 +248,7 @@ def test_therapist_portal_end_to_end(servers, world, tmp_path):
             snap("5-search")
 
             page.get_by_role("button", name="Sign out").click()
+            page.get_by_role("dialog", name="Sign out of EmpathOS?").get_by_role("button", name="Sign out").click()
             expect(page.get_by_role("heading", name="Sign in")).to_be_visible()
         except Exception:
             shot = tmp_path / "portal-failure.png"

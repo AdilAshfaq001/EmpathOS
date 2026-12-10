@@ -1,6 +1,6 @@
 // End to end on a real Android device: sign up, find the therapist, book,
 // agree to how booking works, pay (demo) once the therapist accepts, pass the pre-call check, wait in the waiting
-// room, see the therapist's video, review the session after they end it, and
+// room, see the therapist's video, agree in the call when they ask to end early, review the session, and
 // find both updates (accepted, ended) in the notifications list.
 //
 // Run by api/tests/system/test_04_app_on_device.py, which starts the backend,
@@ -152,10 +152,11 @@ void main() {
     await _until(tester, find.bySemanticsLabel("$_therapist's video"), "the therapist's video", seconds: 120);
     _mark('in-call');
 
-    // ---- the therapist ends the session early: was that fine? Then the review
-    await _until(tester, _button('Yes, I agreed'), 'the question about ending early', seconds: 180);
-    _mark('early-end');
-    await _tap(tester, _button('Yes, I agreed'));
+    // ---- the therapist asks to end early: the call asks first; yes ends it, then the review
+    await _until(tester, _button('Yes, end it'), 'the question about ending early', seconds: 180);
+    expect(find.text('$_therapist would like to end the session now. Is that okay?'), findsOneWidget);
+    _mark('end-asked');
+    await _tap(tester, _button('Yes, end it'));
     await _until(tester, find.text('How did the session feel?'), 'the rating screen');
     _mark('rating');
     await _tap(tester, find.byTooltip('5 stars'));

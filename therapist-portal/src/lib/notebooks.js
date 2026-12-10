@@ -51,6 +51,8 @@ export const BUILTIN_TEMPLATES = [
   { id: 'Blank', name: 'Blank', builtin: true, sections: [] },
 ]
 export const DEFAULT_TEMPLATE = 'SOAP'
+export const BLANK = 'Blank' // the one template that can't be edited or deleted
+const BUILTIN_IDS = new Set(BUILTIN_TEMPLATES.map((t) => t.id))
 export const MAX_SECTIONS = 12
 export const FREE_PAGE_SUGGESTIONS = ['Background', 'Treatment plan', 'Things to follow up']
 
@@ -63,8 +65,31 @@ export function templateHtml(t) {
   return t.sections.map((s) => `<h3>${escapeHtml(s.heading)}</h3><p></p>`).join('')
 }
 
+/**
+ * Every template the therapist can use, in order: the built-ins, Blank, then their own.
+ * A built-in they edited is their copy (a doc with the built-in's id); one they deleted
+ * is a doc with `hidden: true` and isn't listed. Blank is always there, unchanged.
+ */
+export function allTemplates(custom = []) {
+  const own = new Map(custom.map((t) => [t.id, t]))
+  const out = []
+  for (const b of BUILTIN_TEMPLATES) {
+    if (b.id === BLANK) continue
+    const mine = own.get(b.id)
+    if (!mine) out.push({ ...b, builtinId: b.id })
+    else if (!mine.hidden) out.push({ ...mine, builtin: true, builtinId: b.id, edited: true })
+  }
+  out.push(BUILTIN_TEMPLATES.find((b) => b.id === BLANK))
+  return [...out, ...custom.filter((t) => !BUILTIN_IDS.has(t.id))]
+}
+
+/** Built-ins the therapist deleted (so they can bring them back). */
+export const hiddenBuiltins = (custom = []) => custom.filter((t) => BUILTIN_IDS.has(t.id) && t.hidden)
+
+/** A template by the name a page stored. An edited built-in is still found by its original name. */
 export function findTemplate(name, custom = []) {
-  return [...BUILTIN_TEMPLATES, ...custom].find((t) => t.name === name) || null
+  const all = allTemplates(custom)
+  return all.find((t) => t.name === name) || all.find((t) => t.builtinId === name) || null
 }
 
 /** heading text -> hint, used as the placeholder under each heading. */
@@ -74,37 +99,73 @@ export function sectionHints(t) {
   return m
 }
 
-/** Trim and validate a template before it's written to Firestore (rules check the same limits). */
-export function cleanTemplate({ name, sections }) {
+/**
+ * Trim and validate a template before it's written to Firestore (rules check the same limits).
+ * `others`: the other templates, whose names it may not take.
+ */
+export function cleanTemplate({ name, sections }, others = BUILTIN_TEMPLATES) {
   const n = (name || '').replace(/\s+/g, ' ').trim()
   const secs = (sections || [])
     .map((s) => ({ heading: (s.heading || '').replace(/\s+/g, ' ').trim().slice(0, 60), hint: (s.hint || '').trim().slice(0, 120) }))
     .filter((s) => s.heading)
   if (!n) return { error: 'Give the template a name.' }
   if (n.length > 60) return { error: 'Keep the name under 60 characters.' }
-  if (BUILTIN_TEMPLATES.some((b) => b.name.toLowerCase() === n.toLowerCase()))
-    return { error: `"${n}" is a built-in template. Choose another name.` }
+  if (n.toLowerCase() === BLANK.toLowerCase()) return { error: `"${n}" is a built-in template. Choose another name.` }
+  const clash = others.find((t) => t.name.toLowerCase() === n.toLowerCase())
+  if (clash)
+    return {
+      error: clash.builtin
+        ? `"${n}" is a built-in template. Choose another name.`
+        : `You already have a template called "${n}". Choose another name.`,
+    }
   if (secs.length > MAX_SECTIONS) return { error: `Use at most ${MAX_SECTIONS} sections.` }
   return { value: { name: n, sections: secs } }
 }
 
-/** The therapist's own templates (W10), live from therapists/{uid}/templates. */
+/**
+ * The therapist's own templates (W10), live from therapists/{uid}/templates, and the id of the
+ * template they chose as default (therapists/{uid}/settings/notebook). `rows` stays null until both have loaded.
+ */
 export function useTemplates(uid) {
-  const [state, setState] = useState({ uid: null, rows: null, error: '' })
+  const [state, setState] = useState({ uid: null, rows: null, defaultId: undefined, error: '' })
   useEffect(() => {
     if (!uid) return undefined
-    return onSnapshot(
+    const base = (s) => (s.uid === uid ? s : { uid, rows: null, defaultId: undefined, error: '' })
+    const offRows = onSnapshot(
       collection(db, 'therapists', uid, 'templates'),
       (snap) => {
         const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
         rows.sort((a, b) => a.name.localeCompare(b.name))
-        setState({ uid, rows, error: '' })
+        setState((s) => ({ ...base(s), rows, error: '' }))
       },
-      (e) => setState({ uid, rows: [], error: e.message }),
+      (e) => setState((s) => ({ ...base(s), rows: [], error: e.message })),
     )
+    const offDefault = onSnapshot(
+      doc(db, 'therapists', uid, 'settings', 'notebook'),
+      (snap) => setState((s) => ({ ...base(s), defaultId: (snap.exists?.() && snap.data().defaultTemplate) || null })),
+      () => setState((s) => ({ ...base(s), defaultId: null })),
+    )
+    return () => {
+      offRows()
+      offDefault()
+    }
   }, [uid])
-  return state.uid === uid ? state : { rows: null, error: '' }
+  if (state.uid !== uid) return { rows: null, defaultId: null, error: '' }
+  return { rows: state.defaultId === undefined ? null : state.rows, defaultId: state.defaultId ?? null, error: state.error }
 }
+
+/** The template new session pages start from: the therapist's choice, else SOAP, else Blank. */
+export function defaultTemplate(custom = [], defaultId = null) {
+  const all = allTemplates(custom)
+  return (
+    all.find((t) => t.id === defaultId) ||
+    all.find((t) => t.builtinId === DEFAULT_TEMPLATE) ||
+    all.find((t) => t.id === BLANK)
+  )
+}
+
+export const setDefaultTemplate = (uid, id) =>
+  setDoc(doc(db, 'therapists', uid, 'settings', 'notebook'), { defaultTemplate: id, updatedAt: serverTimestamp() })
 
 export async function saveTemplate(uid, id, value) {
   const data = { ...value, updatedAt: serverTimestamp() }
@@ -114,6 +175,10 @@ export async function saveTemplate(uid, id, value) {
 }
 
 export const deleteTemplate = (uid, id) => deleteDoc(doc(db, 'therapists', uid, 'templates', id))
+
+/** Delete a built-in for this therapist: it's kept as a hidden marker, so it can come back. */
+export const hideTemplate = (uid, t) =>
+  setDoc(doc(db, 'therapists', uid, 'templates', t.builtinId), { name: t.name, sections: [], hidden: true, updatedAt: serverTimestamp() })
 
 /** Any text outside headings? (Used to decide whether a template may replace the page.) */
 export function hasTypedText(editor) {
@@ -125,6 +190,45 @@ export function hasTypedText(editor) {
     return !typed
   })
   return typed
+}
+
+const nodeText = (n) => (n.text || '') + (n.content || []).map(nodeText).join('')
+const isSectionHeading = (n, names) => n.type === 'heading' && n.attrs?.level === 3 && names.has(nodeText(n).trim())
+const hasText = (nodes) => nodes.some((n) => nodeText(n).trim() || (n.type !== 'paragraph' && n.type !== 'heading'))
+
+/**
+ * Switch a page (editor JSON) from one template to another without touching what was written.
+ * The template's headings are renamed in order and the text under each one stays where it is.
+ * New sections are added empty at the end. If the new template has fewer sections, the extra
+ * ones are kept with their old heading when they hold text, and dropped when empty.
+ * A page with no template headings yet keeps its text under the first new heading.
+ */
+export function switchTemplate(docJson, from, to, all = []) {
+  const blocks = docJson?.content || []
+  let names = new Set((from?.sections || []).map((s) => s.heading))
+  if (!blocks.some((n) => isSectionHeading(n, names))) names = new Set(all.flatMap((t) => t.sections.map((s) => s.heading)))
+  const pre = []
+  const secs = []
+  for (const n of blocks) {
+    if (isSectionHeading(n, names)) secs.push({ heading: n, body: [] })
+    else if (secs.length) secs[secs.length - 1].body.push(n)
+    else pre.push(n)
+  }
+  const head = (text) => ({ type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text }] })
+  const empty = [{ type: 'paragraph' }]
+  const next = to?.sections || []
+  let lead = pre
+  if (!secs.length && next.length && hasText(pre)) {
+    secs.push({ heading: null, body: pre })
+    lead = []
+  }
+  const out = [...lead]
+  for (let i = 0; i < Math.max(next.length, secs.length); i++) {
+    const old = secs[i]
+    if (i < next.length) out.push(head(next[i].heading), ...(old && old.body.length ? old.body : empty))
+    else if (hasText(old.body)) out.push(...(old.heading ? [old.heading] : []), ...old.body)
+  }
+  return { type: 'doc', content: out.length ? out : empty }
 }
 
 // ----------------------------------------------------------------------------- notebook data

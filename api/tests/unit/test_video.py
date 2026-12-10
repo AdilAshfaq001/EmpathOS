@@ -144,7 +144,7 @@ def test_client_leaving_does_not_end_session_and_rejoin_is_allowed(world):
 
 
 def test_only_therapist_ends_and_room_closes(world):
-    tid, ttok, uid, utok, aid = _setup(world)
+    tid, ttok, uid, utok, aid = _setup(world, minutes_from_now=-47)  # in its last minutes: End works straight away
     _join(world, ttok, aid)
     _join(world, utok, aid)
     world.lk.connect(aid, f"therapist-{tid}")
@@ -210,21 +210,25 @@ def test_ticker_syncs_attendance_before_deciding_no_show(world):
     assert world.appt(aid)["status"] == "In progress"
 
 
-def test_ticker_never_ends_a_running_call(world):
+def test_ticker_lets_a_call_overrun_15_minutes_then_ends_it(world):
     tid, ttok, uid, utok, aid = _setup(world)
     _join(world, ttok, aid)
     world.lk.connect(aid, f"therapist-{tid}")
     world.lk.connect(aid, f"user-{uid}")
     world.api.post(f"/appointments/{aid}/presence", headers=world.h(ttok))
-    world.db.document(f"appointments/{aid}").update({"start": world.now() - timedelta(hours=3),
-                                                     "end": world.now() - timedelta(hours=2)})
+    world.db.document(f"appointments/{aid}").update({"start": world.now() - timedelta(minutes=64),
+                                                     "end": world.now() - timedelta(minutes=14)})
     ap.tick()
     assert world.appt(aid)["status"] == "In progress"
     assert f"appt-{aid}" in world.lk.rooms
+    world.db.document(f"appointments/{aid}").update({"end": world.now() - timedelta(minutes=15)})
+    ap.tick()
+    assert (world.appt(aid)["status"], world.appt(aid)["endedBy"]) == ("Completed", "system")
+    assert f"appt-{aid}" not in world.lk.rooms
 
 
 def test_room_closed_after_empty_period_asks_therapist_to_mark_completed(world):
-    tid, ttok, uid, utok, aid = _setup(world)
+    tid, ttok, uid, utok, aid = _setup(world, minutes_from_now=-47)  # in its last minutes: End works straight away
     _join(world, ttok, aid)
     world.lk.connect(aid, f"therapist-{tid}")
     world.lk.connect(aid, f"user-{uid}")
@@ -324,7 +328,7 @@ def test_webhook_for_wrong_person_or_room_is_ignored(world):
 
 
 def test_room_finished_webhook_after_end_changes_nothing(world):
-    tid, ttok, uid, utok, aid = _setup(world)
+    tid, ttok, uid, utok, aid = _setup(world, minutes_from_now=-47)  # in its last minutes: End works straight away
     _join(world, ttok, aid)
     world.lk.connect(aid, f"therapist-{tid}")
     world.lk.connect(aid, f"user-{uid}")

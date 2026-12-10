@@ -226,8 +226,8 @@ class _Fact extends StatelessWidget {
 /// The colours of a status: waiting for the therapist, needs the client, all
 /// good, over, worth a look, and accepted.
 enum Mood {
-  wait(Color(0xFFEAF1F5), Color(0xFF24445A)),
-  act(Color(0xFFE4EEF5), Color(0xFF1F3F55)),
+  wait(Color(0xFFEFEDF6), Color(0xFF3A3263)),
+  act(Color(0xFFECE9F6), Color(0xFF352C66)),
   ok(Color(0xFFE3F1E8), Color(0xFF21553A)),
   over(Color(0xFFECE9E4), Color(0xFF3D4851)),
   warm(Color(0xFFFBEFDC), Color(0xFF5C3E10)),

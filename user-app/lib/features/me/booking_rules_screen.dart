@@ -48,8 +48,10 @@ class _BookingRulesScreenState extends State<BookingRulesScreen> {
       [
         _Text('You always get a full refund, or a new time you choose if they need to reschedule.'),
         _Text("If they don't join, you get a full refund too."),
-        _Text("If they end a session more than 5 minutes early, we ask if you agreed. If you didn't, you get back the "
-            'part of the fee for the time you missed. You have 24 hrs to answer.'),
+        _Text("They can't end a session in its first 15 minutes. After that, if they want to end early while you're in "
+            "the call, we ask you first, and it only ends if you say yes."),
+        _Text('If they leave more than 5 minutes early without ending it and you stay, you get back the part of the fee '
+            'for the time you missed.'),
       ],
     ),
     (

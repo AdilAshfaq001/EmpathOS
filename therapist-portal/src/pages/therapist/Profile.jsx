@@ -9,15 +9,14 @@ import WeekHours from '../../components/WeekHours'
 import { Alert, Avatar, Badge, Button, Chip, Field, Modal, Panel } from '../../components/ui'
 import { api } from '../../lib/api'
 import { agreedToRules, rupees } from '../../lib/appointments'
-import { PROFESSION, toDate } from '../../lib/format'
-import { DAYS, dayIssue } from '../../lib/hours'
+import { PROFESSION, initials, toDate } from '../../lib/format'
+import { DAYS, carryInto, dayIssue, fmtRanges, sessionsIn } from '../../lib/hours'
 import { useSession } from '../../auth/session'
 
 const SPECIALTIES = ['Anxiety', 'Stress', 'Exam stress', 'Sleep', 'Low mood', 'Relationships', 'Grief', 'Family', 'Work stress', 'Self-esteem']
 const LANGUAGES = ['English', 'Urdu', 'Punjabi', 'Sindhi', 'Pashto']
 const GENDERS = [['female', 'Woman'], ['male', 'Man'], ['unspecified', 'Prefer not to say']]
 const TZ = 'Asia/Karachi'
-const BAND_TONE = { green: 'ok', orange: 'wait', red: 'dng' }
 
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
 
@@ -145,16 +144,54 @@ function ProfileForm({ therapist, value, onChange, onSave, saving, dirty, msg })
 
 /* ------------------------------------------------------------------ weekly availability */
 function localIssues(s) {
-  const bad = DAYS.find(([d]) => dayIssue(s.weekly[d], s.sessionMinutes))
+  const bad = DAYS.find(([d]) => dayIssue(s.weekly[d], s.sessionMinutes, carryInto(s.weekly, d)))
   if (bad) return `Check the hours on ${bad[1]}.`
   for (const t of s.timeOff) if (!t.from || !t.to || t.to < t.from) return 'Time off: the end date must be on or after the start date.'
   return ''
 }
 
-function ScheduleForm({ value, onChange, onSave, saving, dirty, msg }) {
+/** The weekly hours at a glance; opens the editor. */
+function ScheduleCard({ value, dirty, onOpen }) {
+  const days = DAYS.filter(([d]) => value.weekly[d]?.length)
+  const perWeek = days.reduce((n, [d]) => n + sessionsIn(value.weekly[d], value.sessionMinutes, value.bufferMinutes), 0)
+  return (
+    <button type="button" className="pnl wkc" onClick={onOpen} aria-label="Weekly availability. Change your hours">
+      <div className="wkch">
+        <span className="wkci"><Icon name="clock" size={20} /></span>
+        <div className="f1">
+          <strong>Weekly availability</strong>
+          <small>
+            {value.sessionMinutes}-minute sessions · {value.bufferMinutes ? `${value.bufferMinutes}-minute breaks` : 'no breaks'}
+            {perWeek > 0 && ` · ${perWeek} session${perWeek === 1 ? '' : 's'} a week`}
+          </small>
+        </div>
+        {dirty && <Chip tone="wait">Unsaved changes</Chip>}
+        <span className="wkce">Edit<Icon name="chev" size={16} /></span>
+      </div>
+      {days.length ? (
+        <dl className="wkcd">
+          {days.map(([d, name]) => (
+            <div key={d}>
+              <dt>{name.slice(0, 3)}</dt>
+              <dd>{fmtRanges(value.weekly[d])}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <small className="wkcn">No weekly hours yet. Add them so clients can book you.</small>
+      )}
+      {value.timeOff.length > 0 && (
+        <small className="wkcn">{value.timeOff.length} time off period{value.timeOff.length === 1 ? '' : 's'} planned</small>
+      )}
+    </button>
+  )
+}
+
+/** The weekly hours editor, in a popup. Closing keeps unsaved edits; Discard drops them. */
+function ScheduleModal({ value, onChange, onSave, onDiscard, onClose, saving, dirty, msg }) {
   const issue = localIssues(value)
   return (
-    <Panel title="Weekly availability" right={dirty ? <Chip tone="wait">Unsaved changes</Chip> : null}>
+    <Modal title="Weekly availability" wide onClose={onClose}>
       <div className="g2">
         <label className="fld">
           <span>Session length</span>
@@ -195,9 +232,14 @@ function ScheduleForm({ value, onChange, onSave, saving, dirty, msg }) {
       {issue && dirty && <Alert tone="warn">{issue}</Alert>}
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
       <div className="rowb end">
+        {dirty ? (
+          <Button type="button" variant="ghost" onClick={onDiscard}>Discard changes</Button>
+        ) : (
+          <Button type="button" variant="ghost" onClick={onClose}>Close</Button>
+        )}
         <Button busy={saving} disabled={!dirty || !!issue} onClick={onSave}>Save availability</Button>
       </div>
-    </Panel>
+    </Modal>
   )
 }
 
@@ -249,62 +291,211 @@ export function UpcomingSlots({ uid }) {
 }
 
 /* ------------------------------------------------------------------ preview */
-function Stars({ n }) {
-  return <span className="stars" role="img" aria-label={`${n} of 5 stars`}>{'★'.repeat(n)}<i>{'★'.repeat(5 - n)}</i></span>
+// The profile as the EmpathOS app draws it (user-app/lib/features/therapists/therapist_profile_screen.dart).
+const APP_BAND = { green: '#3A7F5B', orange: '#B86E1C', red: '#B5473A', suspend: '#B5473A', new: '#8A959E' }
+const APP_NAV = [['home', 'Home'], ['mic', 'Talk'], ['book', 'Journal'], ['users', 'Therapists'], ['user', 'Me']]
+
+function AppStars({ value }) {
+  return (
+    <span className="apx-stars" aria-hidden="true">
+      {[0, 1, 2, 3, 4].map((i) => (
+        <i key={i} style={{ '--f': `${Math.max(0, Math.min(1, value - i)) * 100}%` }}>★</i>
+      ))}
+    </span>
+  )
 }
 
-function Reviews({ therapist }) {
-  const [rows, setRows] = useState([])
-  const r = therapist.reviews
+/** The calendar page with the share of sessions kept (KeptBadge in the app). */
+function KeptBadge({ percent, band }) {
+  const c = APP_BAND[percent == null ? 'new' : band] || APP_BAND.new
+  return (
+    <svg width="40" height="42" viewBox="0 0 40 42" aria-hidden="true">
+      <rect x="3" y="6" width="34" height="34" rx="7" fill="#fff" stroke={c} strokeWidth="2.5" />
+      <path d="M3 13a7 7 0 0 1 7-7h20a7 7 0 0 1 7 7v3H3z" fill={c} />
+      {[11, 25].map((x) => (
+        <rect key={x} x={x} y="2" width="4" height="9" rx="2" fill={c} stroke="#fff" strokeWidth="1.2" />
+      ))}
+      <text x="20" y="34" textAnchor="middle" fill={c} fontWeight="900" fontSize={percent == null ? 11 : percent === 100 ? 14 : 16}>
+        {percent == null ? 'New' : percent}
+      </text>
+    </svg>
+  )
+}
+
+/** "today at 11:00 AM", "tomorrow at 4:00 PM", "Fri 11 Dec at 4:00 PM" */
+function earliestLabel(d) {
+  const day = (x) => x.toLocaleDateString('en-CA', { timeZone: TZ })
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ })
+  const now = new Date()
+  if (day(d) === day(now)) return `today at ${time}`
+  if (day(d) === day(new Date(now.getTime() + 864e5))) return `tomorrow at ${time}`
+  const date = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ })
+  return `${date} at ${time}`
+}
+
+function useEarliest(uid) {
+  const [state, setState] = useState({ at: null, done: false })
+  useEffect(() => {
+    const q = query(collection(db, 'therapists', uid, 'availability'), where('start', '>=', new Date()), orderBy('start'), limit(200))
+    return onSnapshot(
+      q,
+      (snap) => {
+        const free = snap.docs.map((d) => d.data()).find((x) => !x.booked)
+        setState({ at: free ? toDate(free.start) : null, done: true })
+      },
+      () => setState({ at: null, done: true }),
+    )
+  }, [uid])
+  return state
+}
+
+/** The written reviews, as the app's "See all" sheet lists them. */
+function ReviewsSheet({ therapist, onClose }) {
+  const [rows, setRows] = useState(null)
   useEffect(() => {
     const q = query(collection(db, 'therapists', therapist.id, 'reviews'), orderBy('month', 'desc'), limit(20))
-    return onSnapshot(q, (snap) => setRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), () => {})
+    return onSnapshot(q, (snap) => setRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), () => setRows([]))
   }, [therapist.id])
-  const written = rows.filter((x) => x.text).slice(0, 3)
+  const written = (rows || []).filter((x) => x.text)
   return (
-    <div className="pca">
-      <strong>Reviews</strong>
-      <p>{r?.count ? `${r.average} of 5 from ${r.count} review${r.count === 1 ? '' : 's'}` : 'No reviews yet'}</p>
-      {written.map((x) => (
-        <div key={x.id} className="rvw">
-          <Stars n={x.stars} />
-          <p>{x.text}</p>
-          <small>
-            Verified client, name hidden ·{' '}
-            {new Date(`${x.month}-15T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })}
-          </small>
+    <div className="apx-sheet" role="dialog" aria-label="Reviews">
+      <div className="apx-sheet-in">
+        <div className="apx-grab" />
+        <div className="apx-sheet-h">
+          <h5>Reviews</h5>
+          <button type="button" className="ib" onClick={onClose} aria-label="Close reviews">
+            <Icon name="x" size={18} />
+          </button>
         </div>
-      ))}
+        {!rows ? (
+          <p className="apx-mu">Loading…</p>
+        ) : written.length ? (
+          written.map((x) => (
+            <div key={x.id} className="apx-rvw">
+              <AppStars value={x.stars} />
+              <p>{x.text}</p>
+              <small>
+                Verified client, name hidden ·{' '}
+                {new Date(`${x.month}-15T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })}
+              </small>
+            </div>
+          ))
+        ) : (
+          <p className="apx-mu">No written reviews yet.</p>
+        )}
+      </div>
     </div>
   )
 }
 
 function Preview({ therapist, profile, schedule, onClose }) {
-  const info = PROFESSION[therapist.profession] || {}
-  const rel = therapist.reliability
+  const [sheet, setSheet] = useState(false)
+  const earliest = useEarliest(therapist.id)
+  const name = therapist.profile?.fullName || ''
+  const job = PROFESSION[therapist.profession]?.label || 'Therapist'
+  const title = profile.title.trim()
+  const years = profile.yearsExperience === '' ? null : Number(profile.yearsExperience)
+  const rel = therapist.reliability || {}
+  const percent = rel.score == null ? null : Math.floor(rel.score)
+  const fee = Number(profile.sessionFee) > 0 ? Number(profile.sessionFee) : null
+  const reviews = therapist.reviews || {}
+  const badge = therapist.badge || (therapist.profession === 'psychiatrist' ? 'License verified with PMDC' : 'Degree verified with HEC')
   return (
     <Modal title="How clients see your profile" onClose={onClose}>
-      <div className="phone">
-        <div className="pc">
-          <Avatar name={therapist.profile?.fullName} size={88} />
-          <h3>{therapist.profile?.fullName}</h3>
-          <small>{profile.title}{profile.yearsExperience !== '' ? ` · ${profile.yearsExperience} years` : ''}</small>
-          <Badge>{therapist.badge || info.badge}</Badge>
-          <div className="pcm">
-            <span>{schedule.sessionMinutes} min video session</span>
-            {Number(profile.sessionFee) > 0 && <span>{rupees(profile.sessionFee)} per session</span>}
-          </div>
-          {rel?.score != null && <Chip tone={BAND_TONE[rel.band]}>Keeps {rel.score}% of sessions</Chip>}
-          <div className="pca">
-            <strong>About</strong>
-            <p>{profile.about || <em className="mu">Not written yet</em>}</p>
-          </div>
-          <div className="chips">
-            {[...profile.specialties, ...profile.languages].map((c) => <Chip key={c}>{c}</Chip>)}
-          </div>
-          <Reviews therapist={therapist} />
-          <Button full icon="cal" disabled>See available times</Button>
+      <div className="apx" role="region" aria-label="Your profile in the EmpathOS app">
+        <div className="apx-bar" aria-hidden="true">
+          <span>10:00</span>
+          <span className="apx-sig"><i /><i /><i /><b /></span>
         </div>
+        <div className="apx-body">
+          <div className="apx-top" aria-hidden="true">
+            <Icon name="back" size={22} />
+          </div>
+          <div className="apx-head">
+            <span className="apx-av" aria-hidden="true">{initials(name)}</span>
+            <div>
+              <h4>{name}</h4>
+              <p className="apx-mu">{title || job}</p>
+              {title && title.toLowerCase() !== job.toLowerCase() && (
+                <p className="apx-ln"><Icon name="grad" size={15} />{job}</p>
+              )}
+              {(profile.gender === 'female' || profile.gender === 'male') && (
+                <p className="apx-ln"><Icon name="user" size={15} />{profile.gender === 'female' ? 'Woman' : 'Man'}</p>
+              )}
+              {years != null && (
+                <p className="apx-ln"><Icon name="bag" size={15} />{years} {years === 1 ? 'year' : 'years'} of practice</p>
+              )}
+            </div>
+          </div>
+          <div className="apx-card apx-kept">
+            <KeptBadge percent={percent} band={rel.band} />
+            <div>
+              <b>{percent == null ? 'New on EmpathOS' : `Keeps ${percent}% of sessions`}</b>
+              <small>{percent == null ? 'Shows after 10 sessions' : 'Booked sessions that went ahead, last 90 days'}</small>
+            </div>
+            <Icon name="chev" size={18} />
+          </div>
+          {profile.about.trim() && (
+            <section>
+              <h5>About</h5>
+              <p className="apx-p">{profile.about.trim()}</p>
+            </section>
+          )}
+          <section>
+            <h5>Session details</h5>
+            <div className="apx-card apx-det">
+              <div><Icon name="clock" size={22} /><b>Length</b><small>{schedule.sessionMinutes} minutes</small></div>
+              {fee != null && <div><Icon name="wallet" size={22} /><b>Fee</b><small>{rupees(fee)}</small></div>}
+              <div><Icon name="cam" size={22} /><b>Type</b><small>Video call</small></div>
+            </div>
+          </section>
+          {profile.specialties.length > 0 && (
+            <section>
+              <h5>Can help you with</h5>
+              <div className="apx-chips">{profile.specialties.map((c) => <span key={c}>{c}</span>)}</div>
+            </section>
+          )}
+          {profile.languages.length > 0 ? (
+            <section>
+              <h5>Languages</h5>
+              <p className="apx-p">{profile.languages.join(', ')}</p>
+              <p className="apx-ok"><Icon name="check" size={16} />{badge}</p>
+            </section>
+          ) : (
+            <p className="apx-ok"><Icon name="check" size={16} />{badge}</p>
+          )}
+          <section>
+            <h5>Reviews</h5>
+            {reviews.count > 0 && reviews.average != null ? (
+              <button type="button" className="apx-card apx-rv" onClick={() => setSheet(true)}>
+                <strong>{Number(reviews.average).toFixed(1)}</strong>
+                <div>
+                  <AppStars value={Number(reviews.average)} />
+                  <small>{reviews.count} {reviews.count === 1 ? 'review' : 'reviews'} from clients</small>
+                </div>
+                <span className="apx-link">See all</span>
+                <Icon name="chev" size={16} />
+              </button>
+            ) : (
+              <p className="apx-p">No reviews yet.</p>
+            )}
+          </section>
+        </div>
+        <div className="apx-foot" aria-hidden="true">
+          <span className="apx-btn"><Icon name="cal" size={18} />See available times</span>
+          <small>
+            {!earliest.done ? 'Checking times…' : earliest.at ? `Earliest available: ${earliestLabel(earliest.at)}` : 'No open times soon'}
+          </small>
+        </div>
+        <nav className="apx-nav" aria-hidden="true">
+          {APP_NAV.map(([icon, label]) => (
+            <span key={label} className={label === 'Therapists' ? 'on' : ''}>
+              <i><Icon name={icon} size={20} /></i>
+              {label}
+            </span>
+          ))}
+        </nav>
+        {sheet && <ReviewsSheet therapist={therapist} onClose={() => setSheet(false)} />}
       </div>
       <p className="wp sm c">Preview of your saved and unsaved changes.</p>
     </Modal>
@@ -323,6 +514,7 @@ export default function Profile() {
   const [pubMsg, setPubMsg] = useState(null)
   const [preview, setPreview] = useState(false)
   const [rules, setRules] = useState(false)
+  const [hours, setHours] = useState(false)
 
   const savedProfile = useMemo(() => canonProfile(initialProfile(t)), [t])
   const savedSchedule = useMemo(() => canonSchedule(initialSchedule(t)), [t])
@@ -360,6 +552,7 @@ export default function Profile() {
         text += ` ${r.bookedOutsideSchedule.length} booked session${r.bookedOutsideSchedule.length > 1 ? 's are' : ' is'} outside your new hours and ${r.bookedOutsideSchedule.length > 1 ? 'were' : 'was'} kept. Reschedule with the client if needed.`
       setSMsg({ tone: r.bookedOutsideSchedule.length ? 'warn' : 'ok', text })
       setSchedule(initialSchedule({ schedule: r.schedule }))
+      setHours(false)
     } catch (e) {
       setSMsg({ tone: 'error', text: e.message })
     }
@@ -423,7 +616,15 @@ export default function Profile() {
         <div className="g2w">
           <ProfileForm therapist={t} value={profile} onChange={setProfile} onSave={saveProfile} saving={busy === 'profile'} dirty={pDirty} msg={pMsg} />
           <div className="stack">
-            <ScheduleForm value={schedule} onChange={setSchedule} onSave={saveSchedule} saving={busy === 'schedule'} dirty={sDirty} msg={sMsg} />
+            <ScheduleCard
+              value={schedule}
+              dirty={sDirty}
+              onOpen={() => {
+                if (sMsg?.tone === 'error') setSMsg(null)
+                setHours(true)
+              }}
+            />
+            {sMsg && !hours && sMsg.tone !== 'error' && <Alert tone={sMsg.tone}>{sMsg.text}</Alert>}
             <UpcomingSlots uid={t.id} />
           </div>
         </div>
@@ -435,6 +636,22 @@ export default function Profile() {
             await setPublished(true)
             setRules(false)
           }}
+        />
+      )}
+      {hours && (
+        <ScheduleModal
+          value={schedule}
+          onChange={setSchedule}
+          onSave={saveSchedule}
+          onDiscard={() => {
+            setSchedule(initialSchedule(t))
+            setSMsg(null)
+            setHours(false)
+          }}
+          onClose={() => setHours(false)}
+          saving={busy === 'schedule'}
+          dirty={sDirty}
+          msg={sMsg?.tone === 'error' ? sMsg : null}
         />
       )}
       {preview && <Preview therapist={t} profile={profile} schedule={schedule} onClose={() => setPreview(false)} />}

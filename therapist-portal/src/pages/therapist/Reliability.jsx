@@ -14,22 +14,26 @@ const WHAT = {
   move_declined: 'The client declined your new times',
   moved: 'You rescheduled under 24 hrs before',
   no_show: "You didn't join",
-  ended_early: "You ended early and the client didn't agree",
+  ended_early: 'You left the session early and the client stayed',
 }
 const NEXT = { 1: '3 months', 2: '1 year', 3: 'permanent' }
 const day = (v) => fmtDate(v, { weekday: undefined, year: 'numeric' })
 
-/** The bands from 85% to 100%, with a marker at the therapist's score. */
+/** The bands from 85% to 100%, with a marker above the bar at the therapist's score. */
 function ScoreBar({ score }) {
+  const pos = Math.max(0, Math.min(100, ((score - 85) / 15) * 100))
   const x = (n) => `${Math.max(0, Math.min(100, ((n - 85) / 15) * 100))}%`
   return (
     <div className="sbar" role="img" aria-label={`Your score is ${score}%. Green starts at 98% and orange at 95%. Under 95% is a warning.`}>
+      <div className="smark" aria-hidden="true">
+        <b style={{ left: `clamp(30px, ${pos}%, calc(100% - 30px))` }}>{score}%</b>
+        <i style={{ left: `${pos}%` }} />
+      </div>
       <div className="sbands">
         <span className="x">Suspension*</span>
         <span className="r">Warning</span>
         <span className="a">Orange</span>
         <span className="g">Green</span>
-        <i style={{ left: x(score) }} />
       </div>
       <div className="sticks">
         {[85, 90, 95, 98, 100].map((n) => (
@@ -80,16 +84,16 @@ function NextBand({ r }) {
   return <Tile n={`${((r.score >= 95 ? 98 : 95) - r.score).toFixed(1)}%`} label="To the next band" />
 }
 
-function Score() {
-  const { data: r, error } = useCached('reliability', () => api('/therapists/me/reliability'))
+function Score({ cur }) {
+  const { data: r, error } = cur
   if (error) return <Alert tone="error">{error}</Alert>
   if (!r) return <Loading label="Loading your score…" />
   const [tone, label] = BADGE[r.band]
   return (
     <>
       <Standing r={r} />
-      <div className="relg">
-        <Panel>
+      <section className={`pnl relhero ${r.band}`}>
+        <div className="relt">
           <div className="scr">
             <strong>{r.score == null ? '–' : `${r.score}%`}</strong>
             <div>
@@ -99,19 +103,19 @@ function Score() {
               </small>
             </div>
           </div>
-          {r.score != null && (
-            <>
-              <ScoreBar score={r.score} />
-              <p className="wp sm">*Only with 3 or more broken sessions.</p>
-            </>
-          )}
-        </Panel>
-        <div className="tiles two">
-          <Tile n={fmtWeight(r.broken)} label="Broken sessions" sub={`Last ${r.days} days`} />
-          <Tile n={r.sessions} label="Booked sessions" sub={`Last ${r.days} days`} />
-          <NextBand r={r} />
+          <div className="relst">
+            <Tile n={fmtWeight(r.broken)} label="Broken sessions" sub={`Last ${r.days} days`} />
+            <Tile n={r.sessions} label="Booked sessions" sub={`Last ${r.days} days`} />
+            <NextBand r={r} />
+          </div>
         </div>
-      </div>
+        {r.score != null && (
+          <div className="relb">
+            <ScoreBar score={r.score} />
+            <p className="wp sm">*Only with 3 or more broken sessions.</p>
+          </div>
+        )}
+      </section>
       <Panel title="What counted" right={<small className="mu">Each item leaves the score {r.days} days after it happened</small>}>
         {r.items.length ? (
           <table className="tbl stack">
@@ -174,10 +178,12 @@ export default function Reliability() {
   const agreed = agreedToRules(t)
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') === 'rules' ? 'rules' : 'score'
+  const cur = useCached('reliability', () => api('/therapists/me/reliability'))
   return (
     <>
       <PageHeader
         title={tab === 'rules' ? 'Booking rules' : 'Reliability'}
+        updating={tab === 'rules' ? undefined : cur.updating}
         sub={
           tab === 'score'
             ? "Clients see this on your profile before they book. It's the share of your booked sessions in the last 90 days that went ahead as booked."
@@ -200,7 +206,7 @@ export default function Reliability() {
           </>
         }
       />
-      <div className="wc">{tab === 'rules' ? <Rules agreed={agreed} /> : <Score />}</div>
+      <div className="wc">{tab === 'rules' ? <Rules agreed={agreed} /> : <Score cur={cur} />}</div>
     </>
   )
 }

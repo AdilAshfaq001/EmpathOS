@@ -35,7 +35,7 @@ class FormatPanel extends StatelessWidget {
             label: semantic,
             excludeSemantics: true,
             child: Material(
-              color: on ? J.blue : J.key,
+              color: on ? J.accent : J.key,
               borderRadius: BorderRadius.circular(12),
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
@@ -60,7 +60,7 @@ class FormatPanel extends StatelessWidget {
               button: true,
               toggled: on,
               child: Material(
-                color: on ? J.blueTint : J.key,
+                color: on ? J.accentTint : J.key,
                 borderRadius: BorderRadius.circular(12),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(12),
@@ -253,7 +253,7 @@ class PromptCard extends StatelessWidget {
           Expanded(
             child: Text('Finding questions for you…', style: J.t(15.5, w: FontWeight.w700)),
           ),
-          const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: J.blue)),
+          const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: J.accent)),
         ],
       ),
       PromptState.suggestions => Column(
@@ -628,7 +628,7 @@ class _VoicePanelState extends ConsumerState<VoicePanel> {
 
   Widget _line(IconData icon, String text) => Row(
     children: [
-      Icon(icon, color: J.blue),
+      Icon(icon, color: J.accent),
       const SizedBox(width: 12),
       Expanded(
         child: Text(text, style: J.t(15.5, w: FontWeight.w700)),
@@ -713,18 +713,18 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
       width: 44,
       height: 44,
       decoration: BoxDecoration(
-        color: J.blueTint,
+        color: J.accentTint,
         shape: BoxShape.circle,
         boxShadow: widget.on
             ? [
                 BoxShadow(
-                  color: J.blue.withValues(alpha: .25 * _c.value),
+                  color: J.accent.withValues(alpha: .25 * _c.value),
                   spreadRadius: 6 * _c.value,
                 ),
               ]
             : null,
       ),
-      child: Icon(widget.on ? Icons.mic : Icons.mic_none, color: J.blueDark, size: 22),
+      child: Icon(widget.on ? Icons.mic : Icons.mic_none, color: J.accentDark, size: 22),
     ),
   );
 }

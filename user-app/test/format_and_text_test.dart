@@ -165,8 +165,8 @@ void main() {
             "Your therapist didn't join your session on $when. We're sorry. Rs 3,000 is being refunded."),
         ('appointment_no_show', {'noShowBy': 'both'}, 'Nobody joined the session.'),
         ('session_ended', t, 'Your session with Dr. Ayesha Khan has ended. How did it go?'),
-        ('session_ended', {...t, 'early': 20},
-            'Your session with Dr. Ayesha Khan ended 20 min early. Did you agree to that?'),
+        ('session_ended', {...t, 'early': 20, 'refund': 1200},
+            'Dr. Ayesha Khan left your session 20 min early. Rs 1,200 is being refunded for the time you missed.'),
         ('something_new', t, "There's an update about your session."),
       ]) {
         expect(notificationText(n(type, p)), text, reason: type);

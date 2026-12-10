@@ -404,7 +404,7 @@ class LiveKitCallSession extends CallSession {
     if (t == null || !_camera) return null;
     return VideoTrackRenderer(
       t,
-      fit: VideoViewFit.cover,
+      fit: VideoViewFit.contain, // the whole picture, as it is sent
       mirrorMode: _front ? VideoViewMirrorMode.mirror : VideoViewMirrorMode.off,
     );
   }

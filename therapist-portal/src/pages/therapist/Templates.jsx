@@ -5,12 +5,17 @@ import { PageHeader } from '../../components/AppShell'
 import Icon from '../../components/Icon'
 import { Alert, Button, Chip, Field, Loading, Modal, Panel } from '../../components/ui'
 import {
-  BUILTIN_TEMPLATES,
+  BLANK,
   DEFAULT_TEMPLATE,
   MAX_SECTIONS,
+  allTemplates,
   cleanTemplate,
+  defaultTemplate,
   deleteTemplate,
+  hiddenBuiltins,
+  hideTemplate,
   saveTemplate,
+  setDefaultTemplate,
   useTemplates,
 } from '../../lib/notebooks'
 
@@ -20,7 +25,10 @@ function describe(t) {
   return `Your own · ${t.sections.length} section${t.sections.length === 1 ? '' : 's'}`
 }
 
-function EditModal({ uid, initial, onClose, onSaved }) {
+/** Blank is the only template that is never edited or deleted. */
+const locked = (t) => t.id === BLANK
+
+function EditModal({ uid, initial, others, onClose, onSaved }) {
   const [name, setName] = useState(initial.name || '')
   const [sections, setSections] = useState(initial.sections?.length ? initial.sections : [{ heading: '', hint: '' }])
   const [busy, setBusy] = useState(false)
@@ -33,7 +41,7 @@ function EditModal({ uid, initial, onClose, onSaved }) {
   }
   async function save(e) {
     e.preventDefault()
-    const r = cleanTemplate({ name, sections })
+    const r = cleanTemplate({ name, sections }, others)
     if (r.error) return setError(r.error)
     setBusy(true)
     setError('')
@@ -74,7 +82,7 @@ function EditModal({ uid, initial, onClose, onSaved }) {
               </div>
               <div className="secb">
                 <button type="button" className="ib xs" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
-                  <Icon name="down" size={15} className="up" />
+                  <Icon name="down" size={15} className="flip" />
                 </button>
                 <button
                   type="button"
@@ -116,15 +124,27 @@ function EditModal({ uid, initial, onClose, onSaved }) {
 export default function Templates() {
   const s = useSession()
   const uid = s.user?.uid
-  const { rows, error } = useTemplates(uid)
+  const { rows, defaultId, error } = useTemplates(uid)
   const [sel, setSel] = useState(DEFAULT_TEMPLATE)
   const [editing, setEditing] = useState(null)
   const [confirm, setConfirm] = useState(null)
   const [actionError, setActionError] = useState('')
   if (!rows && !error) return <Loading label="Loading templates…" />
 
-  const all = [...BUILTIN_TEMPLATES, ...(rows || [])]
+  const all = allTemplates(rows || [])
+  const hidden = hiddenBuiltins(rows || [])
   const cur = all.find((t) => t.id === sel) || all[0]
+  const def = defaultTemplate(rows || [], defaultId)
+  // What new session pages would start with if `t` were deleted.
+  const fallback = (t) => all.find((x) => x.id !== t.id && x.builtinId === DEFAULT_TEMPLATE) || all.find((x) => x.id === BLANK)
+  async function act(fn) {
+    setActionError('')
+    try {
+      await fn()
+    } catch (x) {
+      setActionError(x.code === 'permission-denied' ? "That change wasn't allowed. Try again later." : x.message)
+    }
+  }
   const copyName = (n) => {
     let i = 1
     let name = `${n} (copy)`
@@ -157,14 +177,34 @@ export default function Templates() {
                     <strong>{t.name}</strong>
                     <small>{describe(t)}</small>
                   </div>
-                  {t.name === DEFAULT_TEMPLATE && <Chip tone="ok">Default</Chip>}
-                  {t.builtin && t.name !== DEFAULT_TEMPLATE && <Chip tone="mut">Built in</Chip>}
+                  {t.id === def.id && <Chip tone="ok">Default</Chip>}
+                  {t.builtin && t.id !== def.id && t.id !== BLANK && <Chip tone="mut">{t.edited ? 'Edited' : 'Built in'}</Chip>}
                 </button>
               ))}
             </div>
-            <p className="wp sm">New session pages start with SOAP. You can switch the template on any draft page.</p>
+            <p className="wp sm">
+              {def.id === BLANK ? 'New session pages start blank.' : `New session pages start with ${def.name}.`} You can switch the
+              template on any draft page.
+            </p>
+            {hidden.length > 0 && (
+              <button type="button" className="lnk left" onClick={() => act(() => Promise.all(hidden.map((t) => deleteTemplate(uid, t.id))))}>
+                <Icon name="undo" size={14} />
+                Bring back {hidden.map((t) => t.name).join(' and ')}
+              </button>
+            )}
           </Panel>
-          <Panel title={`Preview: ${cur.name}`}>
+          <Panel
+            title={`Preview: ${cur.name}`}
+            right={
+              cur.id === def.id ? (
+                <Chip tone="ok">Default</Chip>
+              ) : (
+                <Button size="sm" variant="sec" icon="check" onClick={() => act(() => setDefaultTemplate(uid, cur.id))}>
+                  Set as default
+                </Button>
+              )
+            }
+          >
             {cur.sections.length ? (
               <div className="tpv">
                 {cur.sections.map((x, i) => (
@@ -178,7 +218,7 @@ export default function Templates() {
               <p className="wp sm">A blank page with no headings.</p>
             )}
             <div className="rowb">
-              {!cur.builtin && (
+              {!locked(cur) && (
                 <Button size="sm" variant="sec" icon="edit" onClick={() => setEditing(cur)}>Edit sections</Button>
               )}
               <Button
@@ -189,12 +229,18 @@ export default function Templates() {
               >
                 Duplicate
               </Button>
-              {!cur.builtin && (
+              {cur.edited && (
+                <Button size="sm" variant="ghost" icon="undo" onClick={() => act(() => deleteTemplate(uid, cur.id))}>
+                  Reset to original
+                </Button>
+              )}
+              {!locked(cur) && (
                 <Button size="sm" variant="ghost" className="dang" icon="trash" onClick={() => setConfirm(cur)}>
                   Delete
                 </Button>
               )}
             </div>
+            {locked(cur) && <p className="wp sm">Blank is always available, so it can't be edited or deleted.</p>}
           </Panel>
         </div>
       </div>
@@ -202,6 +248,7 @@ export default function Templates() {
         <EditModal
           uid={uid}
           initial={editing}
+          others={all.filter((t) => !editing.id || t.id !== editing.id)}
           onClose={() => setEditing(null)}
           onSaved={(id) => {
             setEditing(null)
@@ -211,20 +258,21 @@ export default function Templates() {
       )}
       {confirm && (
         <Modal title={`Delete ${confirm.name}?`} onClose={() => setConfirm(null)}>
-          <p className="wp">Pages that already used it keep their text. New pages can't start from it any more.</p>
+          <p className="wp">
+            Pages that already used it keep their text. New pages can't start from it any more.
+            {confirm.builtin && ' You can bring a built-in template back later.'}
+            {confirm.id === def.id &&
+              ` It's your default, so new session pages will start ${fallback(confirm).id === BLANK ? 'blank' : `with ${fallback(confirm).name}`}.`}
+          </p>
           <div className="rowb end">
             <Button variant="ghost" onClick={() => setConfirm(null)}>Back</Button>
             <Button
               variant="danger"
               onClick={async () => {
-                setActionError('')
-                try {
-                  await deleteTemplate(uid, confirm.id)
-                  setSel(DEFAULT_TEMPLATE)
-                } catch (x) {
-                  setActionError(x.message)
-                }
+                const t = confirm
                 setConfirm(null)
+                await act(() => (t.builtin ? hideTemplate(uid, t) : deleteTemplate(uid, t.id)))
+                setSel(DEFAULT_TEMPLATE)
               }}
             >
               Delete template

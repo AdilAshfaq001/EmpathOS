@@ -411,7 +411,7 @@ class _EditorState extends ConsumerState<_Editor> {
                       label: 'Formatting',
                       excludeSemantics: true,
                       child: Material(
-                        color: _panel == _Panel.format ? J.blueTint : Colors.transparent,
+                        color: _panel == _Panel.format ? J.accentTint : Colors.transparent,
                         shape: const CircleBorder(),
                         child: InkWell(
                           key: const Key('format-button'),
@@ -423,7 +423,7 @@ class _EditorState extends ConsumerState<_Editor> {
                             child: Center(
                               child: Text(
                                 'Aa',
-                                style: J.t(19, w: FontWeight.w800, c: _panel == _Panel.format ? J.blueDark : J.ink),
+                                style: J.t(19, w: FontWeight.w800, c: _panel == _Panel.format ? J.accentDark : J.ink),
                               ),
                             ),
                           ),
@@ -437,7 +437,7 @@ class _EditorState extends ConsumerState<_Editor> {
                         key: const Key('save-entry'),
                         onPressed: () => _save(entry, sharedNow),
                         style: FilledButton.styleFrom(
-                          backgroundColor: J.blue,
+                          backgroundColor: J.accent,
                           foregroundColor: Colors.white,
                           minimumSize: const Size(0, 40), // the app theme makes buttons full width
                           padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -532,7 +532,7 @@ class _EditorState extends ConsumerState<_Editor> {
                                         child: SizedBox(
                                           width: 20,
                                           height: 20,
-                                          child: CircularProgressIndicator(strokeWidth: 2.2, color: J.blue),
+                                          child: CircularProgressIndicator(strokeWidth: 2.2, color: J.accent),
                                         ),
                                       ),
                                     ),
@@ -683,7 +683,7 @@ class _EditorState extends ConsumerState<_Editor> {
       ),
       child: Row(
         children: [
-          Icon(Icons.share_outlined, color: none ? J.faint : J.blue, size: 22),
+          Icon(Icons.share_outlined, color: none ? J.faint : J.accent, size: 22),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -722,7 +722,7 @@ class _EditorState extends ConsumerState<_Editor> {
             child: SizedBox(
               width: 48,
               height: 48,
-              child: Icon(icon, color: J.blueDark, size: 23, semanticLabel: label),
+              child: Icon(icon, color: J.accentDark, size: 23, semanticLabel: label),
             ),
           ),
         ),
@@ -746,7 +746,7 @@ class _EditorState extends ConsumerState<_Editor> {
                 icon: const Icon(Icons.auto_awesome_outlined, size: 20),
                 label: const Text('Generate prompt', overflow: TextOverflow.ellipsis),
                 style: FilledButton.styleFrom(
-                  backgroundColor: promptOpen ? J.blue : J.promptBg,
+                  backgroundColor: promptOpen ? J.accent : J.promptBg,
                   foregroundColor: promptOpen ? Colors.white : J.promptFg,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
