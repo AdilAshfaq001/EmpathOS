@@ -11,13 +11,13 @@ import re
 from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .. import appointments as ap
 from .. import audit, reliability, slots
 from .. import booking_rules as rules
-from ..firebase import SERVER_TIMESTAMP, db
+from ..firebase import DELETE_FIELD, SERVER_TIMESTAMP, db
 from ..security import VERIFIED, Principal, therapist
 
 router = APIRouter(prefix="/therapists/me", tags=["profile"])
@@ -237,6 +237,70 @@ def publish(body: PublishIn, p: Principal = Depends(therapist)):
     )
     audit.log(p, "Published profile" if body.published else "Hid profile", "therapist", p.uid, p.name)
     return {"published": body.published}
+
+
+# ---------------------------------------------------------------- photo
+# One small picture of the therapist, shown to clients in discovery, on the
+# profile, on their sessions and in the call. The portal crops it square and
+# re-saves it at 512 px (which also drops any location data), so what arrives
+# is small. It is public exactly when the profile is: the rules let anyone read
+# therapists/{tid}/public/photo only while the profile is Verified and published.
+PHOTO_MAX_BYTES = 300 * 1024
+PHOTO_MIN_SIDE, PHOTO_MAX_SIDE = 128, 1024
+
+
+def image_size(data: bytes) -> tuple[str, int, int]:
+    """(mime, width, height) of a JPEG or PNG, read from its header."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24 and data[12:16] == b"IHDR":
+        return "image/png", int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    if data.startswith(b"\xff\xd8"):
+        i = 2
+        while i + 9 < len(data):
+            if data[i] != 0xFF:
+                break
+            marker = data[i + 1]
+            if marker == 0xFF:  # fill byte
+                i += 1
+                continue
+            length = int.from_bytes(data[i + 2:i + 4], "big")
+            # SOF0-SOF15 carry the size (C4, C8 and CC are other tables)
+            if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+                h = int.from_bytes(data[i + 5:i + 7], "big")
+                w = int.from_bytes(data[i + 7:i + 9], "big")
+                return "image/jpeg", w, h
+            i += 2 + length
+    raise HTTPException(400, "Choose a JPG or PNG picture.")
+
+
+def _photo_ref(uid: str):
+    return db().collection("therapists").document(uid).collection("public").document("photo")
+
+
+@router.post("/photo")
+async def save_photo(file: UploadFile = File(...), p: Principal = Depends(therapist)):
+    data = await file.read(PHOTO_MAX_BYTES + 1)
+    if not data:
+        raise HTTPException(400, "The picture is empty.")
+    if len(data) > PHOTO_MAX_BYTES:
+        raise HTTPException(400, "The picture is too large. Choose one under 300 KB.")
+    mime, w, h = image_size(data)
+    if min(w, h) < PHOTO_MIN_SIDE:
+        raise HTTPException(400, "The picture is too small. Choose one at least 128 pixels wide.")
+    if max(w, h) > PHOTO_MAX_SIDE:
+        raise HTTPException(400, "The picture is too large. Choose one at most 1024 pixels wide.")
+    version = int(p.therapist.get("photoVersion") or 0) + 1
+    _photo_ref(p.uid).set({"data": data, "mime": mime, "version": version, "updatedAt": SERVER_TIMESTAMP})
+    db().collection("therapists").document(p.uid).update({"photoVersion": version, "updatedAt": SERVER_TIMESTAMP})
+    audit.log(p, "Changed profile photo", "therapist", p.uid, p.name)
+    return {"photoVersion": version}
+
+
+@router.delete("/photo")
+def remove_photo(p: Principal = Depends(therapist)):
+    _photo_ref(p.uid).delete()
+    db().collection("therapists").document(p.uid).update({"photoVersion": DELETE_FIELD, "updatedAt": SERVER_TIMESTAMP})
+    audit.log(p, "Removed profile photo", "therapist", p.uid, p.name)
+    return {"photoVersion": None}
 
 
 # ---------------------------------------------------------------- daily job

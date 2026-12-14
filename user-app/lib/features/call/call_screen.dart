@@ -11,6 +11,7 @@ import '../../ui/format.dart';
 import '../../ui/icons.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../therapists/therapist_avatar.dart';
 import 'call_session.dart';
 import 'safety_sheet.dart';
 
@@ -47,6 +48,9 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   DateTime? _answered; // the request already answered here (its deadline)
 
   String get _aid => widget.appointmentId;
+
+  /// The therapist, for their photo ('' until the appointment has loaded).
+  String _tid = '';
 
   @override
   void initState() {
@@ -156,6 +160,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   Widget build(BuildContext context) {
     final appt = ref.watch(appointmentProvider(_aid)).valueOrNull;
     final ask = appt?.endRequest;
+    _tid = appt?.therapistId ?? _tid;
     final now = ref.read(clockProvider)();
     final asking = ask != null &&
         ask.open(now) &&
@@ -191,6 +196,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
             if (asking)
               Positioned.fill(
                 child: _EndAsk(
+                  therapistId: _tid,
                   name: c.otherName,
                   left: ask.until!.difference(now),
                   busy: _answering,
@@ -227,12 +233,13 @@ class _CallScreenState extends ConsumerState<CallScreen> {
           action: FilledButton(onPressed: () => context.go('/appointments/$_aid'), child: const Text('Back to appointment')),
         );
       case CallPhase.waiting:
-        return _WaitingRoom(call: c);
+        return _WaitingRoom(call: c, therapistId: _tid);
       case CallPhase.inCall:
         final video = c.buildRemoteVideo();
         if (video != null) return Semantics(container: true, label: "${c.otherName}'s video", child: video);
         return _CenterMessage(
           avatar: c.otherName,
+          therapistId: _tid,
           text: c.audioOnly ? 'Audio only' : "${c.otherName}'s camera is off",
         );
     }
@@ -258,8 +265,9 @@ class _CallScreenState extends ConsumerState<CallScreen> {
 /// "Your therapist would like to end the session now. Is that okay?" over the
 /// call. No answer before the time runs out counts as no.
 class _EndAsk extends StatelessWidget {
-  const _EndAsk({required this.name, required this.left, required this.busy, required this.onYes, required this.onNo});
+  const _EndAsk({required this.therapistId, required this.name, required this.left, required this.busy, required this.onYes, required this.onNo});
 
+  final String therapistId;
   final String name;
   final Duration left;
   final bool busy;
@@ -286,7 +294,7 @@ class _EndAsk extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      InitialsAvatar(name, size: 64),
+                      TherapistAvatar(therapistId, name, size: 64),
                       const SizedBox(height: 16),
                       Text(
                         '$name would like to end the session now. Is that okay?',
@@ -384,9 +392,10 @@ class _Banner extends StatelessWidget {
 }
 
 class _WaitingRoom extends StatelessWidget {
-  const _WaitingRoom({required this.call});
+  const _WaitingRoom({required this.call, required this.therapistId});
 
   final CallSession call;
+  final String therapistId;
 
   @override
   Widget build(BuildContext context) {
@@ -398,7 +407,7 @@ class _WaitingRoom extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 460),
           child: Column(
             children: [
-              _Pulse(child: InitialsAvatar(call.otherName, size: 96)),
+              _Pulse(child: TherapistAvatar(therapistId, call.otherName, size: 96)),
               const SizedBox(height: 26),
               Text(
                 left ? '${call.otherName} left the call' : '${call.otherName} will join shortly',
@@ -624,12 +633,13 @@ class _RoundButton extends StatelessWidget {
 }
 
 class _CenterMessage extends StatelessWidget {
-  const _CenterMessage({required this.text, this.detail, this.icon, this.avatar, this.spinner = false, this.action});
+  const _CenterMessage({required this.text, this.detail, this.icon, this.avatar, this.therapistId = '', this.spinner = false, this.action});
 
   final String text;
   final String? detail;
   final IconData? icon;
   final String? avatar;
+  final String therapistId;
   final bool spinner;
   final Widget? action;
 
@@ -642,7 +652,7 @@ class _CenterMessage extends StatelessWidget {
             children: [
               if (spinner) const CircularProgressIndicator(color: Colors.white),
               if (icon != null) Icon(icon, color: Colors.white54, size: 48),
-              if (avatar != null) InitialsAvatar(avatar!, size: 96),
+              if (avatar != null) TherapistAvatar(therapistId, avatar!, size: 96),
               const SizedBox(height: 18),
               Text(text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17)),
               if (detail != null) ...[

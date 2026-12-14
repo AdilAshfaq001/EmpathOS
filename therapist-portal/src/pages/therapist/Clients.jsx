@@ -4,16 +4,15 @@ import { PageHeader } from '../../components/AppShell'
 import Icon from '../../components/Icon'
 import { Alert, Avatar, Chip, Loading, Panel } from '../../components/ui'
 import { fmtSlot } from '../../lib/appointments'
-import { clientsApi, sharedChips } from '../../lib/clients'
+import { sharedChips } from '../../lib/clients'
 import { colorFor, fmtDate, toDate } from '../../lib/format'
-import { useCached } from '../../lib/useCached'
+import { LOADS } from '../../lib/loads'
+import { preloadOn, useCached } from '../../lib/useCached'
 
-/** What is shared now is only known once the server has answered. */
-const withoutShared = (r) => ({ clients: r.clients.map((c) => ({ ...c, shared: null })) })
 
 export default function Clients() {
   const navigate = useNavigate()
-  const { data, error, updating } = useCached('clients', clientsApi.list, withoutShared)
+  const { data, error, updating } = useCached(...LOADS.clients)
   const rows = data?.clients
   const [q, setQ] = useState('')
 
@@ -52,6 +51,7 @@ export default function Clients() {
                     key={c.uid}
                     tabIndex={0}
                     className="go"
+                    {...preloadOn(...LOADS.client(c.uid))}
                     onClick={() => navigate(`/clients/${c.uid}`)}
                     onKeyDown={(e) => e.key === 'Enter' && navigate(`/clients/${c.uid}`)}
                   >

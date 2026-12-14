@@ -218,3 +218,62 @@ def test_migration_converts_old_slots_once(world, booking):
     assert world.db.raw(pb)["booked"] is False and "bookedBy" not in world.db.raw(pb)
     assert world.db.raw(ps)["booked"] is False
     assert migrate_slots.migrate(apply=True)["changed"] == 0
+
+
+# ----------------------------------------------------------------------------- photo
+def _png(w, h, pad=0):
+    import struct, zlib
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", b"\x00" * pad) + chunk(b"IEND", b"")
+
+
+def _jpeg(w, h):
+    app0 = b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    sof = b"\xff\xc0\x00\x11\x08" + h.to_bytes(2, "big") + w.to_bytes(2, "big") + b"\x03" + b"\x01\x22\x00\x02\x11\x01\x03\x11\x01"
+    return b"\xff\xd8" + app0 + sof + b"\xff\xd9"
+
+
+def _upload(w, tok, data, name="me.jpg"):
+    return w.api.post("/therapists/me/photo", headers=w.h(tok), files={"file": (name, data, "image/jpeg")})
+
+
+def test_reads_the_size_of_jpeg_and_png():
+    assert profile.image_size(_jpeg(512, 400)) == ("image/jpeg", 512, 400)
+    assert profile.image_size(_png(300, 512)) == ("image/png", 300, 512)
+
+
+def test_photo_upload_change_and_remove(world):
+    tid, tok = world.therapist()
+    r = _upload(world, tok, _jpeg(512, 512))
+    assert r.status_code == 200 and r.json() == {"photoVersion": 1}
+    doc = world.db.raw(f"therapists/{tid}/public/photo")
+    assert doc["mime"] == "image/jpeg" and doc["version"] == 1 and doc["data"] == _jpeg(512, 512)
+    assert world.db.raw(f"therapists/{tid}")["photoVersion"] == 1
+    # A new picture replaces it, and the version moves on so the app fetches it again.
+    assert _upload(world, tok, _png(512, 512), "me.png").json() == {"photoVersion": 2}
+    assert world.db.raw(f"therapists/{tid}/public/photo")["mime"] == "image/png"
+    r = world.api.delete("/therapists/me/photo", headers=world.h(tok))
+    assert r.status_code == 200 and r.json() == {"photoVersion": None}
+    assert world.db.raw(f"therapists/{tid}/public/photo") is None
+    assert "photoVersion" not in world.db.raw(f"therapists/{tid}")
+
+
+@pytest.mark.parametrize("data, says", [
+    (b"", "empty"),
+    (b"%PDF-1.7 not a picture" * 10, "JPG or PNG"),
+    (b"GIF89a" + b"\x00" * 100, "JPG or PNG"),
+    (_jpeg(100, 512), "too small"),
+    (_png(2000, 1500), "at most 1024"),
+    (_png(512, 512, pad=310 * 1024), "under 300 KB"),
+], ids=["empty", "pdf", "gif", "small", "wide", "heavy"])
+def test_photo_rejects_wrong_files(world, data, says):
+    tid, tok = world.therapist()
+    r = _upload(world, tok, data)
+    assert r.status_code == 400 and says in r.json()["detail"]
+    assert world.db.raw(f"therapists/{tid}/public/photo") is None
+
+
+def test_only_therapists_set_a_photo(world):
+    _, ctok = world.client()
+    assert _upload(world, ctok, _jpeg(512, 512)).status_code == 403

@@ -36,6 +36,22 @@ Future<void> _until(WidgetTester tester, Finder finder, String what, {int second
   throw TestFailure('Waited ${seconds}s for $what');
 }
 
+/// Like [_until], for a row further down a page: pages build their rows
+/// lazily, so on a short screen (a phone) a row below the fold isn't in the
+/// tree until it's scrolled to. Scrolls the page down while it waits.
+Future<void> _untilScrolled(WidgetTester tester, Finder finder, String what, {int seconds = 60}) async {
+  final lists = find.byWidgetPredicate((w) => w is Scrollable && axisDirectionToAxis(w.axisDirection) == Axis.vertical);
+  final end = DateTime.now().add(Duration(seconds: seconds));
+  while (DateTime.now().isBefore(end)) {
+    await tester.pump(const Duration(milliseconds: 250));
+    if (finder.evaluate().isNotEmpty) return;
+    if (lists.evaluate().isNotEmpty) {
+      await tester.drag(lists.last, const Offset(0, -200), warnIfMissed: false);
+    }
+  }
+  throw TestFailure('Waited ${seconds}s for $what');
+}
+
 Finder _button(String label) => find.ancestor(
       of: find.text(label),
       matching: find.byWidgetPredicate((w) => w is ButtonStyleButton && w.enabled),
@@ -140,7 +156,7 @@ void main() {
     await _tap(tester, _button('Join call'));
 
     // ---- pre-call check: preview, mic, the not-recorded notice
-    await _until(tester, find.byKey(const ValueKey('call-notice')), 'the call notice');
+    await _untilScrolled(tester, find.byKey(const ValueKey('call-notice')), 'the call notice');
     await _tap(tester, find.byKey(const ValueKey('call-notice')));
     await _until(tester, _button('Join call'), 'Join on the pre-call screen');
     await _tap(tester, _button('Join call'));

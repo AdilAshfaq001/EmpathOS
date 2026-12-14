@@ -1,7 +1,10 @@
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import Icon, { Logo } from './Icon'
 import { Alert, Avatar, Loading } from './ui'
+import { usePhoto } from '../lib/photo'
+import { LOADS } from '../lib/loads'
+import { preload, preloadOn } from '../lib/useCached'
 import SignOutModal from './SignOutModal'
 import { useSession } from '../auth/session'
 import { PROFESSION, fmtDate } from '../lib/format'
@@ -16,6 +19,11 @@ const THERAPIST_NAV = [
   ['/profile', 'user', 'Profile and availability'],
   ['/settings', 'lock', 'Account and security'],
 ]
+// Pages whose data starts loading when the pointer rests on their link.
+const NAV_LOADS = { '/clients': LOADS.clients, '/notebooks': LOADS.notebooks, '/reliability': LOADS.reliability }
+// How long after the portal opens the likely next pages start loading, so the first page comes first.
+const WARM_UP_MS = 1500
+
 const ADMIN_NAV = [
   ['/admin', 'file', 'Review queue'],
   ['/admin/therapists', 'users', 'Therapists'],
@@ -82,9 +90,16 @@ export default function AppShell({ admin }) {
   // One live subscription shared by the dashboard and appointments pages.
   const appts = useTherapistAppointments(s.user?.uid, !admin && verified)
   const now = useNow(60000)
+  const warm = !admin && verified
+  useEffect(() => {
+    if (!warm) return undefined
+    const t = setTimeout(() => Object.values(NAV_LOADS).forEach((l) => preload(...l)), WARM_UP_MS)
+    return () => clearTimeout(t)
+  }, [warm])
   const requests = toAnswer(appts.rows, now)
   const items = admin ? ADMIN_NAV : THERAPIST_NAV
   const name = admin ? s.user?.displayName || 'Admin' : s.therapist?.profile?.fullName || ''
+  const photo = usePhoto(admin ? null : s.therapist?.id, s.therapist?.photoVersion)
   const sub = admin ? 'Verification team' : PROFESSION[s.therapist?.profession]?.label || ''
   const [collapsed, toggle] = useCollapsed()
   const [askOut, setAskOut] = useState(false)
@@ -116,7 +131,14 @@ export default function AppShell({ admin }) {
                 <Icon name="lock" size={14} className="mu" />
               </span>
             ) : (
-              <NavLink key={to} to={to} end={to === '/admin'} title={collapsed ? label : undefined} className={({ isActive }) => `navl${isActive ? ' on' : ''}`}>
+              <NavLink
+                key={to}
+                to={to}
+                end={to === '/admin'}
+                title={collapsed ? label : undefined}
+                className={({ isActive }) => `navl${isActive ? ' on' : ''}`}
+                {...(!admin && NAV_LOADS[to] ? preloadOn(...NAV_LOADS[to]) : {})}
+              >
                 <Icon name={icon} size={19} />
                 <span>{label}</span>
                 {to === '/appointments' && requests > 0 && <b className="nb" aria-label={`${requests} to answer`}>{requests}</b>}
@@ -131,7 +153,7 @@ export default function AppShell({ admin }) {
           )}
         </nav>
         <div className="wsf">
-          <Avatar name={name} size={34} color={admin ? '#e5ded3' : '#ece9f7'} />
+          <Avatar name={name} size={34} color={admin ? '#e5ded3' : '#ece9f7'} src={admin ? null : photo} />
           <div>
             <strong>{name}</strong>
             <small>{sub}</small>

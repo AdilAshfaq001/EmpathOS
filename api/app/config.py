@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     # backend so the key never reaches the app. Empty: voice entry says it's unavailable.
     deepgram_api_key: str = ""
 
+    # Reads (GET) reuse a token's sign-in check and account document for this long
+    # instead of asking Google again; writes always check afresh. 0 turns it off.
+    auth_cache_seconds: int = 60
+
     # TOTP lockout
     mfa_max_failures: int = 5
     mfa_lock_minutes: int = 5

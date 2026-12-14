@@ -9,7 +9,8 @@ import { fmtSlot } from '../../lib/appointments'
 import { TREND_SERIES, clientsApi, demoTrend } from '../../lib/clients'
 import { colorFor, fmtDate, fmtDateTime, toDate } from '../../lib/format'
 import { RichBody, parseBody } from '../../lib/richBody'
-import { useCached } from '../../lib/useCached'
+import { LOADS } from '../../lib/loads'
+import { preloadOn, useCached } from '../../lib/useCached'
 
 const Est = () => (
   <span className="estl">
@@ -214,19 +215,10 @@ function EntryPhotos({ uid, j }) {
 }
 
 function Journals({ c, jid, open }) {
-  const [state, setState] = useState({ jid: null, j: null, error: '' })
   const sel = jid && c.journals.some((x) => x.id === jid) ? jid : c.journals[0]?.id
-  useEffect(() => {
-    if (!sel) return undefined
-    let live = true
-    clientsApi
-      .journal(c.uid, sel)
-      .then((j) => live && setState({ jid: sel, j, error: '' }))
-      .catch((e) => live && setState({ jid: sel, j: null, error: e.message }))
-    return () => {
-      live = false
-    }
-  }, [c.uid, sel])
+  const [key, load, keep] = LOADS.entry(c.uid, sel)
+  // An entry shared in the last two minutes shows at once and is checked again; a revoked one goes.
+  const cur = useCached(sel ? key : null, load, keep)
   if (!c.journals.length)
     return (
       <div className="empty">
@@ -235,14 +227,19 @@ function Journals({ c, jid, open }) {
         <p className="wp">{c.displayName} chooses which entries to share. Revoked entries disappear from here straight away.</p>
       </div>
     )
-  const cur = state.jid === sel ? state : { j: null, error: '' }
-  const j = cur.j
+  const j = cur.error ? null : cur.data
   return (
     <div className="sj">
       <Panel title={`${c.journals.length} shared entr${c.journals.length === 1 ? 'y' : 'ies'}`}>
         <div className="sl">
           {c.journals.map((x) => (
-            <button key={x.id} className={x.id === sel ? 'on' : ''} aria-current={x.id === sel} onClick={() => open(x.id)}>
+            <button
+              key={x.id}
+              className={x.id === sel ? 'on' : ''}
+              aria-current={x.id === sel}
+              onClick={() => open(x.id)}
+              {...preloadOn(...LOADS.entry(c.uid, x.id))}
+            >
               <span className="shi book">
                 <Icon name="book" size={16} />
               </span>
@@ -325,13 +322,11 @@ function Sessions({ c }) {
   )
 }
 
-/** Without the notes and what the client shares: those always come fresh from the server. */
-const ownPart = (c) => ({ ...c, journals: null, categories: null, shared: null, pinnedSummary: null })
 
 export default function Client() {
   const { uid } = useParams()
   const [params, setParams] = useSearchParams()
-  const cur = useCached(`client ${uid}`, () => clientsApi.get(uid), ownPart)
+  const cur = useCached(...LOADS.client(uid))
   const tab = params.get('tab') || 'overview'
   const openJournal = (jid) => setParams({ tab: 'journals', j: jid }, { replace: true })
 

@@ -34,7 +34,7 @@ const WHEN = ['More than 3 days before', '24 hrs to 3 days', 'Under 24 hrs']
 /** Policy sections 6 and 7, and ending early: what a change by the therapist costs their score. */
 export function WhatCounts() {
   return (
-    <table className="tbl stack">
+    <table className="tbl stack thd">
       <thead>
         <tr><th>What you do</th>{WHEN.map((w) => <th key={w}>{w}</th>)}</tr>
       </thead>

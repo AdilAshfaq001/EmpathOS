@@ -7,6 +7,7 @@ import '../../state/providers.dart';
 import '../../ui/format.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../therapists/therapist_avatar.dart';
 
 /// One appointment in a list (M10.3): who, when, what it needs, and Join when
 /// open. What waits for the client has a lavender edge.
@@ -39,7 +40,7 @@ class AppointmentCard extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                InitialsAvatar(a.therapistName, size: 44),
+                TherapistAvatar(a.therapistId, a.therapistName, size: 44),
                 const SizedBox(width: 12),
                 Expanded(
                   // The label goes under the time when there is no room next to it.

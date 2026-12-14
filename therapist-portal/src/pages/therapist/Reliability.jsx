@@ -3,7 +3,7 @@ import { useSession } from '../../auth/session'
 import { PageHeader } from '../../components/AppShell'
 import { AgreeToRules, RulesList, WhatCounts } from '../../components/BookingRules'
 import { Alert, Chip, Loading, Panel, Tabs, Tile } from '../../components/ui'
-import { api } from '../../lib/api'
+import { LOADS } from '../../lib/loads'
 import { useCached } from '../../lib/useCached'
 import { agreedToRules, brokenText, fmtWeight } from '../../lib/appointments'
 import { fmtDate } from '../../lib/format'
@@ -118,7 +118,7 @@ function Score({ cur }) {
       </section>
       <Panel title="What counted" right={<small className="mu">Each item leaves the score {r.days} days after it happened</small>}>
         {r.items.length ? (
-          <table className="tbl stack">
+          <table className="tbl stack thd">
             <thead>
               <tr><th>Date</th><th>Client</th><th>What happened</th><th>Counts as</th><th>Leaves the score</th></tr>
             </thead>
@@ -178,7 +178,7 @@ export default function Reliability() {
   const agreed = agreedToRules(t)
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') === 'rules' ? 'rules' : 'score'
-  const cur = useCached('reliability', () => api('/therapists/me/reliability'))
+  const cur = useCached(...LOADS.reliability)
   return (
     <>
       <PageHeader

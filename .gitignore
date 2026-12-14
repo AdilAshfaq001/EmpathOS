@@ -42,3 +42,11 @@ build/
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# Local keys (Kaggle etc.), never committed
+.secrets/
+
+# Face model: datasets, environments and training outputs stay local (dataset licences)
+ml/face/.venv/
+ml/face/data/
+ml/face/runs/

@@ -107,6 +107,16 @@ service cloud.firestore {
       // validated there; publishing needs Verified and a complete profile).
       allow write: if false;
 
+      // The profile photo (therapists/{tid}/public/photo): public exactly when the
+      // profile is. Backend writes (it checks the type and size).
+      match /public/{doc} {
+        allow read: if (get(/databases/$(database)/documents/therapists/$(tid)).data.verificationStatus == 'Verified'
+                        && get(/databases/$(database)/documents/therapists/$(tid)).data.get('published', false) == true)
+                    || (isTherapist() && request.auth.uid == tid)
+                    || isAdmin();
+        allow write: if false;
+      }
+
       // Contact details (email, phone): never public. Owner reads; backend writes.
       match /private/{doc} {
         allow read: if isTherapist() && request.auth.uid == tid;

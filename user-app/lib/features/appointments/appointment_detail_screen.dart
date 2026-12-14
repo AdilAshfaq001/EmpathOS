@@ -126,7 +126,7 @@ class _DetailState extends ConsumerState<_Detail> {
             '$who suggested other times',
             text: 'Instead of ${fmtAt(a.start, now)}. They hold these for you until you choose.',
           ),
-          if (a.offerNote.isNotEmpty) TherapistNote(a.therapistName, a.offerNote),
+          if (a.offerNote.isNotEmpty) TherapistNote(a.therapistName, a.offerNote, therapistId: a.therapistId),
           _choices(a.offer, now),
         ],
         acts: const [],
@@ -301,7 +301,7 @@ class _DetailState extends ConsumerState<_Detail> {
           ch.byClient ? "$who can't do the time you asked for" : '$who needs to reschedule this session',
           text: wanted ?? 'How about one of these? Your session stays at ${fmtAt(a.start, now)} until you pick one.',
         ),
-        if (ch.note.isNotEmpty) TherapistNote(a.therapistName, ch.note),
+        if (ch.note.isNotEmpty) TherapistNote(a.therapistName, ch.note, therapistId: a.therapistId),
         _choices(ch.slots, now),
       ],
       acts: [
@@ -401,7 +401,7 @@ class _DetailState extends ConsumerState<_Detail> {
     return (
       body: [
         StatusCard(Mood.over, icon, title, text: text),
-        if (said.isNotEmpty) TherapistNote(a.therapistName, said),
+        if (said.isNotEmpty) TherapistNote(a.therapistName, said, therapistId: a.therapistId),
         if (letDown && now.isBefore(a.start.add(const Duration(days: 1)))) FreeAroundList(a, now: now),
         if (letDown)
           RowCard(border: const Color(0xFFF3D5DB), [

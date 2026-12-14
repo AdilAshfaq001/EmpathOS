@@ -1,13 +1,14 @@
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from . import appointments as appointments_logic
-from . import reliability, topics
+from . import reliability, security, topics
 from .routers import admin, appointments, auth_mfa, clients, journals, notebooks, profile, therapists, users, voice, webhooks
 
 log = logging.getLogger("empathos")
@@ -48,6 +49,31 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+@app.middleware("http")
+async def timing(request: Request, call_next):
+    """How long each request took, split into the sign-in check and the rest
+    (Server-Timing: the browser's Network tab shows it). After any change, the
+    person's remembered sign-in checks are dropped, so the next read sees it."""
+    started = time.perf_counter()
+    response = await call_next(request)
+    total = (time.perf_counter() - started) * 1000
+    auth = getattr(request.state, "auth_ms", None)
+    parts = [f"auth;dur={auth:.0f};desc=\"sign-in check\""] if auth is not None else []
+    parts.append(f"app;dur={total - (auth or 0):.0f};desc=\"the rest\"")
+    parts.append(f"total;dur={total:.0f}")
+    response.headers["Server-Timing"] = ", ".join(parts)
+    response.headers["Timing-Allow-Origin"] = "*"
+    if request.method != "GET":
+        if request.url.path.startswith("/admin"):
+            security.forget()  # an admin change (verify, suspend) can affect anyone
+        else:
+            security.forget(getattr(request.state, "uid", None) or "-")
+    if total > 1500:
+        log.info("slow: %s %s %.0f ms (sign-in check %s ms)", request.method, request.url.path, total,
+                 "-" if auth is None else f"{auth:.0f}")
+    return response
+
 
 app.include_router(auth_mfa.router)
 app.include_router(therapists.router)

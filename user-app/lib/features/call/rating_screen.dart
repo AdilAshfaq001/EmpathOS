@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
+import '../therapists/therapist_avatar.dart';
 import '../therapists/therapist_bits.dart';
 
 /// Review after a completed session (A19): stars and, if the client likes, a
@@ -70,7 +71,7 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
             ]),
       children: [
         const SizedBox(height: 12),
-        Center(child: InitialsAvatar(name, size: 76)),
+        Center(child: TherapistAvatar(a?.therapistId ?? '', name, size: 76)),
         const SizedBox(height: 18),
         PageTitle(
           rated

@@ -4,7 +4,7 @@ import { sendEmailVerification, signInWithEmailAndPassword } from 'firebase/auth
 import { auth } from '../../firebase'
 import AuthLayout from '../../components/AuthLayout'
 import Icon from '../../components/Icon'
-import { Alert, Button, Field } from '../../components/ui'
+import { Alert, Button, Field, PasswordField } from '../../components/ui'
 import { api } from '../../lib/api'
 
 const TRACKS = [
@@ -77,7 +77,7 @@ export default function Join() {
           error={phoneTouched ? phoneProblem : ''}
           hint="Only the verification team sees this."
         />
-        <Field label="Password" type="password" value={f.password} onChange={set('password')} required minLength={12} autoComplete="new-password" hint="At least 12 characters" />
+        <PasswordField label="Password" value={f.password} onChange={set('password')} required minLength={12} autoComplete="new-password" hint="At least 12 characters" />
         <div className="fld">
           <span>I am a</span>
           <div className="trk" role="radiogroup">

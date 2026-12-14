@@ -24,6 +24,7 @@ vi.mock('firebase/firestore', () => ({
     next({ docs: [], exists: () => false })
     return () => {}
   }),
+  getDoc: vi.fn(async () => ({ exists: () => false, data: () => undefined })),
   addDoc: vi.fn(async () => ({ id: 'new-template' })),
   setDoc: vi.fn(async () => {}),
   deleteDoc: vi.fn(async () => {}),

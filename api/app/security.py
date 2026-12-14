@@ -3,15 +3,19 @@
 Every call carries a Firebase ID token. Therapists and admins additionally need
 a verified email and the `mfa` claim, which the backend only adds (via a custom
 token) after a correct authenticator or backup code. Therapist status is read
-from Firestore on every call, so suspension takes effect immediately.
+from Firestore on every change (POST, PUT, DELETE), so a suspension stops those
+at once; plain reads may use a check up to `auth_cache_seconds` old (see
+`_authenticate`).
 """
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
 
 from fastapi import Depends, HTTPException, Request, status
 
+from .config import get_settings
 from .firebase import db, fb_auth, together
 
 STAFF_ROLES = {"therapist", "admin"}
@@ -66,10 +70,40 @@ def _verify(token: str, check_revoked: bool = True) -> dict:
 _ACCOUNTS = {"user": "users", "therapist": "therapists"}
 
 
+# Reads reuse a recent sign-in check: token -> (good until, claims, account snapshot).
+# Every change (any method but GET) checks afresh and forgets that person's entries,
+# so a write always sees the current account, and the next read does too.
+_checked: dict[str, tuple[float, dict, object]] = {}
+_checked_lock = threading.Lock()
+_clock = time.time  # tests move it
+
+
+def forget(uid: str | None = None) -> None:
+    """Drop remembered sign-in checks: one person's, or everyone's."""
+    with _checked_lock:
+        if uid is None:
+            _checked.clear()
+        else:
+            for k in [k for k, v in _checked.items() if v[1].get("uid") == uid]:
+                del _checked[k]
+
+
 def _authenticate(request: Request) -> Principal:
     """Whose token this is. Checking that it wasn't revoked and reading the account's
     document are both a trip to Google, so they go together; a revoked token still
-    ends in a 401 whatever the document says."""
+    ends in a 401 whatever the document says. A read (GET) may reuse the answer from
+    the last `auth_cache_seconds`: that saves the trip on most clicks."""
+    started = time.perf_counter()
+    try:
+        p = _check(request)
+        request.state.uid = p.uid  # so the timing middleware can forget it after a change
+        return p
+    finally:
+        # how long the check took, for the Server-Timing header
+        request.state.auth_ms = (time.perf_counter() - started) * 1000
+
+
+def _check(request: Request) -> Principal:
     header = request.headers.get("Authorization", "")
     if not header.startswith("Bearer "):
         raise _unauthorized()
@@ -78,8 +112,28 @@ def _authenticate(request: Request) -> Principal:
     col = _ACCOUNTS.get(claims.get("role", ""))
     if not col:
         return _principal(_verify(token))
+    keep = get_settings().auth_cache_seconds
+    reading = request.method == "GET"
+    if not reading:
+        forget(claims["uid"])
+    elif keep > 0:
+        with _checked_lock:
+            hit = _checked.get(token)
+        if hit and hit[0] > _clock():
+            p = _principal(hit[1])
+            p.account = hit[2]
+            return p
     claims, account = together(lambda read: read(), (
         lambda: _verify(token), lambda: db().collection(col).document(claims["uid"]).get()))
+    if reading and keep > 0:
+        with _checked_lock:
+            if len(_checked) > 2000:
+                _checked.clear()
+            # never past the token's own expiry
+            until = _clock() + keep
+            if claims.get("exp"):
+                until = min(until, float(claims["exp"]))
+            _checked[token] = (until, claims, account)
     p = _principal(claims)
     p.account = account
     return p

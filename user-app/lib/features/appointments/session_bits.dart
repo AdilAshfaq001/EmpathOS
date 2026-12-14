@@ -8,6 +8,7 @@ import '../../ui/format.dart';
 import '../../ui/icons.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../therapists/therapist_avatar.dart';
 import '../therapists/therapist_bits.dart';
 
 /// Requested, Accepted, Booked: where a new booking stands.
@@ -97,7 +98,7 @@ class WhenCard extends StatelessWidget {
         },
         child: Row(
           children: [
-            InitialsAvatar(a.therapistName, size: 48),
+            TherapistAvatar(a.therapistId, a.therapistName, size: 48),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -131,7 +132,7 @@ class _TherapistSheet extends ConsumerWidget {
       const SheetTitle('Your therapist', close: true),
       Row(
         children: [
-          InitialsAvatar(a.therapistName, size: 64),
+          t != null ? TherapistAvatar.of(t, size: 64) : TherapistAvatar(a.therapistId, a.therapistName, size: 64),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -330,16 +331,17 @@ class StatusCard extends StatelessWidget {
 
 /// What the therapist wrote.
 class TherapistNote extends StatelessWidget {
-  const TherapistNote(this.name, this.text, {super.key});
+  const TherapistNote(this.name, this.text, {super.key, this.therapistId = ''});
 
   final String name;
   final String text;
+  final String therapistId;
 
   @override
   Widget build(BuildContext context) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InitialsAvatar(name, size: 34),
+          TherapistAvatar(therapistId, name, size: 34),
           const SizedBox(width: 10),
           Expanded(
             child: Container(
@@ -411,7 +413,7 @@ class FreeAroundList extends ConsumerWidget {
       RowCard([
         for (final t in list)
           ListRow(
-            leading: InitialsAvatar(t.name, size: 40),
+            leading: TherapistAvatar(t.therapistId, t.name, size: 40),
             title: t.name,
             subtitle: '${fmtSoon(t.start, now)} · ${fmtFee(t.fee)}',
             trailing: OutlinedButton(

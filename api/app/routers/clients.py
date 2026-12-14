@@ -173,14 +173,18 @@ def client_detail(uid: str, p: Principal = Depends(verified_therapist)):
         raise HTTPException(404, "Client not found.")
     now = ap.now()
     info = _summary(c, now, p.uid)
-    journals = []
+    journals, full = [], {}
     shared = [sh for sh in c["shares"] if sh["itemType"] == "journal"]
     for sh, j in zip(shared, together(lambda sh: _journal(uid, sh["itemRef"]), shared)):
         if not j:
             continue
         journals.append({"id": j["id"], "title": _title(j), "excerpt": _excerpt(j.get("text")),
                          "createdAt": j.get("createdAt"), "editedAt": j.get("editedAt"), "sharedAt": sh.get("sharedAt")})
+        full[j["id"]] = (j, sh)
     journals.sort(key=lambda x: x["createdAt"] or EPOCH, reverse=True)
+    # The newest entries in full, already read above: the portal opens them without
+    # another request (and still checks each one again when it is opened).
+    entries = [_entry_out(*full[x["id"]]) for x in journals[:PRELOAD_ENTRIES]]
     sessions = sorted(
         [{"id": a["id"], "start": a["start"], "end": a["end"], "status": a["status"],
           "sessionNumber": a.get("sessionNumber"), "rating": a.get("rating")} for a in c["appointments"]
@@ -195,6 +199,7 @@ def client_detail(uid: str, p: Principal = Depends(verified_therapist)):
         "notebookId": nid if nsnap.exists else None,
         "pinnedSummary": pinned,
         "journals": journals,
+        "entries": entries,
         "categories": sorted({s["itemType"] for s in c["shares"] if s["itemType"] != "journal"}),
         "sessionsList": sessions,
     }
@@ -212,21 +217,29 @@ def _shared_entry(uid: str, jid: str, tid: str) -> dict:
     return {**j, "_share": sh}
 
 
-@router.get("/{uid}/journals/{jid}")
-def shared_journal(uid: str, jid: str, p: Principal = Depends(verified_therapist)):
-    """One shared journal entry, read-only. Needs an active share for exactly
-    this entry and this therapist. 'body' is the formatted text (bold, colours,
-    lists) when the client used any; 'photos' lists the entry's photos, each
-    read through the photo endpoint below."""
-    j = _shared_entry(uid, jid, p.uid)
-    sh = j["_share"]
+# How many of the newest shared entries the client page sends in full.
+PRELOAD_ENTRIES = 5
+
+
+def _entry_out(j: dict, sh: dict) -> dict:
+    """A shared entry as the portal shows it. 'body' is the formatted text (bold,
+    colours, lists) when the client used any; 'photos' lists the entry's photos,
+    each read through the photo endpoint below."""
     # Topics made from the current version only; emotions are never extracted.
     insights = topics.current_topics(j)
     photos = [{"id": x.get("id"), "w": x.get("w"), "h": x.get("h")}
               for x in (j.get("photos") or []) if isinstance(x, dict) and x.get("id")]
-    return {"id": jid, "title": _title(j), "text": j.get("text") or "", "body": j.get("body") or None,
+    return {"id": j["id"], "title": _title(j), "text": j.get("text") or "", "body": j.get("body") or None,
             "photos": photos, "createdAt": j.get("createdAt"),
             "editedAt": j.get("editedAt"), "sharedAt": sh.get("sharedAt"), "insights": insights}
+
+
+@router.get("/{uid}/journals/{jid}")
+def shared_journal(uid: str, jid: str, p: Principal = Depends(verified_therapist)):
+    """One shared journal entry, read-only. Needs an active share for exactly
+    this entry and this therapist."""
+    j = _shared_entry(uid, jid, p.uid)
+    return _entry_out({**j, "id": jid}, j["_share"])
 
 
 @router.get("/{uid}/journals/{jid}/photos/{pid}")

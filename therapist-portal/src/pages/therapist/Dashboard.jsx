@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router'
 import { useSession } from '../../auth/session'
 import { PageHeader } from '../../components/AppShell'
@@ -21,7 +21,9 @@ import {
   weekStart,
 } from '../../lib/appointments'
 import StatusChip from '../../components/StatusChip'
-import { clientsApi, shareTitle } from '../../lib/clients'
+import { shareTitle } from '../../lib/clients'
+import { LOADS } from '../../lib/loads'
+import { preloadOn, useCached } from '../../lib/useCached'
 import { timeAgo } from '../../lib/format'
 
 function greeting(now) {
@@ -97,18 +99,9 @@ function Attention({ items }) {
 
 /** Shares received in the last 7 days (section 3.13): only active ones are returned. */
 function RecentShares() {
-  const [state, setState] = useState({ rows: null, error: '' })
-  useEffect(() => {
-    let live = true
-    clientsApi
-      .recent(7)
-      .then((r) => live && setState({ rows: r.shares, error: '' }))
-      .catch((e) => live && setState({ rows: [], error: e.message }))
-    return () => {
-      live = false
-    }
-  }, [])
-  if (state.error) return <Alert tone="error">{state.error}</Alert>
+  const cur = useCached(...LOADS.recentShares)
+  const state = { rows: cur.data?.shares || null }
+  if (cur.error) return <Alert tone="error">{cur.error}</Alert>
   if (!state.rows) return <p className="wp sm">Loading…</p>
   if (!state.rows.length) return <p className="wp sm">Nothing new this week. Clients decide what to share with you.</p>
   return (
@@ -118,6 +111,7 @@ function RecentShares() {
           key={`${r.clientUid}-${r.itemType}-${r.journalId || i}`}
           to={r.journalId ? `/clients/${r.clientUid}?tab=journals&j=${r.journalId}` : `/clients/${r.clientUid}`}
           className="lr go"
+          {...preloadOn(...LOADS.client(r.clientUid))}
         >
           <Icon name={r.itemType === 'journal' ? 'book' : r.itemType === 'trends' ? 'wave' : 'sparkle'} size={18} className="mu" />
           <div className="f1">

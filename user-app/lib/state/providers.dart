@@ -98,6 +98,11 @@ final publishedTherapistsProvider = StreamProvider.autoDispose<List<Therapist>>(
 final therapistProvider = StreamProvider.autoDispose.family<Therapist?, String>(
   (ref, tid) => ref.watch(therapistsRepoProvider).watchOne(tid),
 );
+/// A therapist's photo, kept for the whole visit so each is downloaded once
+/// (a newer version is fetched again by TherapistAvatar).
+final therapistPhotoProvider = FutureProvider.family<TherapistPhoto?, String>(
+  (ref, tid) => ref.watch(therapistsRepoProvider).photo(tid),
+);
 final slotsProvider = StreamProvider.autoDispose.family<List<Slot>, String>(
   (ref, tid) => ref.watch(therapistsRepoProvider).watchSlots(tid),
 );

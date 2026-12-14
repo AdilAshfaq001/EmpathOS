@@ -8,7 +8,8 @@
     "build": "vite build",
     "lint": "eslint .",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "serve": "vite build && vite preview --port 5173 --strictPort"
   },
   "dependencies": {
     "@tiptap/extension-list": "^3.35.1",
@@ -20,6 +21,7 @@
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-easy-crop": "^5.5.7",
     "react-router": "^8.5.3"
   },
   "devDependencies": {

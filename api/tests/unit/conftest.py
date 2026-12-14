@@ -12,6 +12,7 @@ os.environ["LIVEKIT_URL"] = "wss://unit-test.livekit.invalid"
 os.environ["LIVEKIT_API_KEY"] = "APIunittest"
 os.environ["LIVEKIT_API_SECRET"] = "unit-test-secret-" + "x" * 32
 os.environ["RUN_SCHEDULER"] = "false"
+os.environ["AUTH_CACHE_SECONDS"] = "0"  # tests change accounts between reads; test_speed turns it on
 os.environ["GEMINI_API_KEY"] = ""  # unit tests never call Gemini; tests that need topics use a fake
 os.environ["DEEPGRAM_API_KEY"] = "dg-unit-test-key"  # never sent anywhere: voice tests use a fake Deepgram
 

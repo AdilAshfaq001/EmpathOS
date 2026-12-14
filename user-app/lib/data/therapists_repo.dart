@@ -20,6 +20,10 @@ abstract class TherapistsRepository {
 
   /// Written reviews, newest month first.
   Stream<List<Review>> watchReviews(String tid);
+
+  /// The therapist's photo; null when there is none or it can't be read
+  /// (the profile is hidden).
+  Future<TherapistPhoto?> photo(String tid);
 }
 
 /// Reads therapists straight from Firestore; the security rules only let
@@ -75,6 +79,18 @@ class FirestoreTherapistsRepository implements TherapistsRepository {
       .snapshots()
       .map((s) => s.docs.map((d) => Review.fromMap(d.id, d.data())).where((r) => r.text.isNotEmpty).toList())
       .transform(_hiddenAsEmpty());
+
+  @override
+  Future<TherapistPhoto?> photo(String tid) async {
+    try {
+      final d = (await _db.doc('therapists/$tid/public/photo').get()).data();
+      final data = d?['data'];
+      if (data is! Blob) return null;
+      return TherapistPhoto((d?['version'] as num?)?.toInt() ?? 0, data.bytes);
+    } on FirebaseException {
+      return null;
+    }
+  }
 }
 
 /// Once a profile is hidden the rules refuse the read: treat it as gone.

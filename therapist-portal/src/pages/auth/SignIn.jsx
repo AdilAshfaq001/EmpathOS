@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth'
 import { auth } from '../../firebase'
 import AuthLayout from '../../components/AuthLayout'
-import { Alert, Button, Field } from '../../components/ui'
+import { Alert, Button, Field, PasswordField } from '../../components/ui'
 import { useSession } from '../../auth/session'
 
 // After 5 wrong passwords for an email, this browser waits 5 minutes before trying again.
@@ -98,7 +98,7 @@ export default function SignIn() {
           error && <Alert tone="error">{error}</Alert>
         )}
         <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
-        <Field label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
+        <PasswordField label="Password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
         <Button full busy={busy} disabled={lockedFor > 0}>Continue</Button>
         <div className="rowb between">
           <Link to="/forgot" className="sm">Forgot password?</Link>

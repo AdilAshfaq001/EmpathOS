@@ -9,6 +9,7 @@ import '../../ui/icons.dart';
 import '../../ui/main_nav.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import 'therapist_avatar.dart';
 import 'therapist_bits.dart';
 
 /// Therapist profile (A14): who they are, sessions kept, the session's length
@@ -73,7 +74,7 @@ class _Profile extends ConsumerWidget {
       children: [
         Row(
           children: [
-            InitialsAvatar(t.fullName, size: 76),
+            TherapistAvatar.of(t, size: 76),
             const SizedBox(width: 14),
             Expanded(
               child: Column(

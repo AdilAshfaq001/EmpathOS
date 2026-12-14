@@ -58,8 +58,29 @@ void _clearBanners(WidgetTester tester) {
   }
 }
 
+/// Lists build their rows lazily: on a short screen (a phone, or with the
+/// keyboard up) a row further down isn't in the tree until it's scrolled to.
+/// Drags each vertical list on screen down, then back up, until [f] is built.
+Future<void> _reveal(WidgetTester tester, Finder f) async {
+  if (f.evaluate().isNotEmpty) return;
+  FocusManager.instance.primaryFocus?.unfocus(); // the keyboard takes half a phone screen
+  await tester.pump(const Duration(milliseconds: 400));
+  if (f.evaluate().isNotEmpty) return;
+  final lists = find.byWidgetPredicate((w) => w is Scrollable && axisDirectionToAxis(w.axisDirection) == Axis.vertical);
+  for (final step in [-300.0, 300.0]) {
+    for (var i = lists.evaluate().length - 1; i >= 0; i--) {
+      for (var n = 0; n < 25 && f.evaluate().isEmpty; n++) {
+        await tester.drag(lists.at(i), Offset(0, step), warnIfMissed: false);
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      if (f.evaluate().isNotEmpty) return;
+    }
+  }
+}
+
 Future<void> _tap(WidgetTester tester, Finder f) async {
   _clearBanners(tester);
+  await _reveal(tester, f);
   await tester.ensureVisible(f.first);
   await tester.pump();
   await tester.tap(f.first);

@@ -269,6 +269,16 @@ class FakeTherapists implements TherapistsRepository {
 
   @override
   Stream<List<Review>> watchReviews(String tid) => Stream.value(reviews);
+
+  /// Photos by therapist id; [photoReads] counts the downloads.
+  final photos = <String, TherapistPhoto>{};
+  int photoReads = 0;
+
+  @override
+  Future<TherapistPhoto?> photo(String tid) async {
+    photoReads++;
+    return photos[tid];
+  }
 }
 
 class FakeAppointments implements AppointmentsRepository {

@@ -116,3 +116,18 @@ describe('sign in: wrong passwords', () => {
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
   })
 })
+
+describe('sign in: the password can be shown', () => {
+  it('the eye button shows the password, and hides it again', async () => {
+    useSession.mockReturnValue({ notice: '', clearNotice: vi.fn() })
+    show(<SignIn />)
+    const field = screen.getByLabelText('Password')
+    await userEvent.type(field, 'secret-words')
+    expect(field).toHaveAttribute('type', 'password')
+    await userEvent.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(field).toHaveAttribute('type', 'text')
+    expect(field).toHaveValue('secret-words')
+    await userEvent.click(screen.getByRole('button', { name: 'Hide password' }))
+    expect(field).toHaveAttribute('type', 'password')
+  })
+})

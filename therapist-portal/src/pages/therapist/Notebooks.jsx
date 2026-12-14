@@ -12,6 +12,7 @@ import {
   searchTerms,
 } from '../../lib/notebooks'
 import { colorFor } from '../../lib/format'
+import { LOADS } from '../../lib/loads'
 import { useCached } from '../../lib/useCached'
 
 function Marked({ text, terms }) {
@@ -105,7 +106,7 @@ function Results({ q, entries, rows, filters, now }) {
 }
 
 export default function Notebooks() {
-  const { data, error, updating } = useCached('notebooks', nbApi.list)
+  const { data, error, updating } = useCached(...LOADS.notebooks)
   const rows = data?.notebooks
   const [q, setQ] = useState('')
   const [tag, setTag] = useState('')

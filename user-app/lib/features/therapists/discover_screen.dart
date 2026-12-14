@@ -9,6 +9,7 @@ import '../../ui/icons.dart';
 import '../../ui/main_nav.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import 'therapist_avatar.dart';
 import 'therapist_bits.dart';
 
 enum _Sort {
@@ -347,7 +348,7 @@ class TherapistCard extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ExcludeSemantics(child: _Tile(t.fullName, stars)),
+              ExcludeSemantics(child: _Tile(t, stars)),
               Padding(
                 padding: const EdgeInsets.fromLTRB(2, 8, 2, 0),
                 child: Column(
@@ -402,44 +403,52 @@ class TherapistCard extends ConsumerWidget {
 
 const _green = Color(0xFF2C6A4C);
 
-/// The coloured tile with large initials and the rating.
-class _Tile extends StatelessWidget {
-  const _Tile(this.name, this.stars);
+/// The therapist's photo (or a coloured tile with large initials) and the rating.
+class _Tile extends ConsumerWidget {
+  const _Tile(this.t, this.stars);
 
-  final String name;
+  final Therapist t;
   final double? stars;
 
   @override
-  Widget build(BuildContext context) => Container(
-    height: 110,
-    decoration: BoxDecoration(color: personColor(name), borderRadius: BorderRadius.circular(13)),
-    child: Stack(
-      children: [
-        Center(
-          child: Text(
-            initials(name),
-            textScaler: TextScaler.noScaling,
-            style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Color(0xFF2C4A5E)),
-          ),
-        ),
-        Positioned(
-          left: 7,
-          bottom: 7,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(color: const Color(0xF0FFFFFF), borderRadius: BorderRadius.circular(99)),
-            child: Row(
-              children: [
-                if (stars != null) ...[const StarIcon(size: 13), const SizedBox(width: 3)],
-                Text(
-                  stars?.toStringAsFixed(1) ?? 'New',
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: AppColors.ink),
-                ),
-              ],
+  Widget build(BuildContext context, WidgetRef ref) {
+    final name = t.fullName;
+    final photo = watchTherapistPhoto(ref, t.id, version: t.photoVersion, known: true);
+    return Container(
+      height: 110,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: personColor(name), borderRadius: BorderRadius.circular(13)),
+      child: Stack(
+        children: [
+          if (photo != null)
+            Positioned.fill(child: PhotoImage(photo, height: 110))
+          else
+            Center(
+              child: Text(
+                initials(name),
+                textScaler: TextScaler.noScaling,
+                style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Color(0xFF2C4A5E)),
+              ),
+            ),
+          Positioned(
+            left: 7,
+            bottom: 7,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(color: const Color(0xF0FFFFFF), borderRadius: BorderRadius.circular(99)),
+              child: Row(
+                children: [
+                  if (stars != null) ...[const StarIcon(size: 13), const SizedBox(width: 3)],
+                  Text(
+                    stars?.toStringAsFixed(1) ?? 'New',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: AppColors.ink),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

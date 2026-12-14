@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import Icon from './Icon'
 import { initials } from '../lib/format'
 
@@ -19,6 +19,31 @@ export function Field({ label, hint, error, textarea, children, className = '', 
     <label className={`fld ${className}`} htmlFor={id}>
       <span>{label}</span>
       {children || <Tag id={id} className={`inp${textarea ? ' ta' : ''}`} aria-invalid={!!error} {...input} />}
+      {error ? <small className="err">{error}</small> : hint && <small>{hint}</small>}
+    </label>
+  )
+}
+
+/** A password field with an eye button to show or hide what was typed. */
+export function PasswordField({ label, hint, error, className = '', ...input }) {
+  const id = useId()
+  const [show, setShow] = useState(false)
+  return (
+    <label className={`fld ${className}`} htmlFor={id}>
+      <span>{label}</span>
+      <span className="pwd">
+        <input id={id} className="inp" aria-invalid={!!error} {...input} type={show ? 'text' : 'password'} />
+        <button
+          type="button"
+          className="pwd-eye"
+          onClick={() => setShow((s) => !s)}
+          aria-label={show ? 'Hide password' : 'Show password'}
+          aria-pressed={show}
+          title={show ? 'Hide password' : 'Show password'}
+        >
+          <Icon name={show ? 'eyeOff' : 'eye'} size={18} />
+        </button>
+      </span>
       {error ? <small className="err">{error}</small> : hint && <small>{hint}</small>}
     </label>
   )
@@ -80,7 +105,8 @@ export function Badge({ children }) {
   )
 }
 
-export function Avatar({ name, size = 40, color = '#e2def0' }) {
+export function Avatar({ name, size = 40, color = '#e2def0', src }) {
+  if (src) return <img className="avi" src={src} alt="" width={size} height={size} style={{ width: size, height: size, objectFit: 'cover' }} />
   return (
     <span className="avi" style={{ width: size, height: size, background: color, fontSize: Math.round(size / 2.7) }}>
       {initials(name)}

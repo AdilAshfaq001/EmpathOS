@@ -82,6 +82,15 @@ class Review {
 const bookingRulesVersion = 2;
 
 /// A Verified therapist's public profile (therapists/{tid}, section 3.12).
+/// A therapist's profile photo (therapists/{tid}/public/photo): a JPEG of at
+/// most 512 px, readable whenever the profile is public.
+class TherapistPhoto {
+  const TherapistPhoto(this.version, this.bytes);
+
+  final int version;
+  final Uint8List bytes;
+}
+
 class Therapist {
   const Therapist({
     required this.id,
@@ -101,6 +110,7 @@ class Therapist {
     this.pausedUntil,
     this.reliability = const Reliability(),
     this.reviews = const ReviewSummary(),
+    this.photoVersion,
   });
 
   final String id;
@@ -120,6 +130,9 @@ class Therapist {
   final DateTime? pausedUntil; // no new bookings until then (year 9999: for good)
   final Reliability reliability;
   final ReviewSummary reviews;
+
+  /// Moves on each time the therapist changes their photo; null: no photo.
+  final int? photoVersion;
 
   factory Therapist.fromMap(String id, Map<String, dynamic> d) {
     final p = (d['profile'] as Map?)?.cast<String, dynamic>() ?? const {};
@@ -143,6 +156,7 @@ class Therapist {
       pausedUntil: asDate(d['bookingsPausedUntil']),
       reliability: Reliability.fromMap(d['reliability']),
       reviews: ReviewSummary.fromMap(d['reviews']),
+      photoVersion: _int(d['photoVersion']),
     );
   }
 

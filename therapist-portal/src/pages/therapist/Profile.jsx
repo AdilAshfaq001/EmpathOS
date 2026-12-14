@@ -12,6 +12,8 @@ import { agreedToRules, rupees } from '../../lib/appointments'
 import { PROFESSION, initials, toDate } from '../../lib/format'
 import { DAYS, carryInto, dayIssue, fmtRanges, sessionsIn } from '../../lib/hours'
 import { useSession } from '../../auth/session'
+import { primePhoto, removePhoto, uploadPhoto } from '../../lib/photo'
+import PhotoField, { usePhotoShown } from '../../components/PhotoEditor'
 
 const SPECIALTIES = ['Anxiety', 'Stress', 'Exam stress', 'Sleep', 'Low mood', 'Relationships', 'Grief', 'Family', 'Work stress', 'Self-esteem']
 const LANGUAGES = ['English', 'Urdu', 'Punjabi', 'Sindhi', 'Pashto']
@@ -87,20 +89,62 @@ function missingForPublish(p, s) {
 }
 
 /* ------------------------------------------------------------------ public profile */
-function ProfileForm({ therapist, value, onChange, onSave, saving, dirty, msg }) {
-  const set = (k) => (e) => onChange({ ...value, [k]: e.target.value })
+const NOT_YET = <span className="pfv-none">Not added yet</span>
+
+/** The public profile at a glance; Edit profile opens the editor (the photo included). */
+function ProfileCard({ therapist, value, photoDraft, dirty, onEdit }) {
   const info = PROFESSION[therapist.profession] || {}
   const verified = therapist.verificationStatus === 'Verified'
+  const gender = GENDERS.find(([v]) => v === value.gender)?.[1]
+  const years = String(value.yearsExperience).trim()
+  const fee = Number(value.sessionFee) > 0 ? Number(value.sessionFee) : null
+  const photo = usePhotoShown(therapist, photoDraft)
   return (
-    <Panel title="Public profile" right={dirty ? <Chip tone="wait">Unsaved changes</Chip> : null}>
+    <Panel
+      title="Public profile"
+      right={
+        <div className="pfv-acts">
+          {dirty && <Chip tone="wait">Unsaved changes</Chip>}
+          <Button variant="sec" size="sm" icon="edit" onClick={onEdit}>Edit profile</Button>
+        </div>
+      }
+    >
       <div className="pfh">
-        <Avatar name={therapist.profile?.fullName} size={64} />
+        <Avatar name={therapist.profile?.fullName} size={104} src={photo} />
         <div>
           <strong>{therapist.profile?.fullName}</strong>
+          <span className="pfv-title">{value.title.trim() || info.label}</span>
           {verified ? <Badge>{therapist.badge || info.badge}</Badge> : <Chip tone="mut">Not verified yet</Chip>}
         </div>
       </div>
-      <small className="hint">Your name comes from your verified credentials and can't be changed here.</small>
+      {!photo && <small className="hint">No photo yet. Add one in Edit profile: a clear photo of your face helps clients feel at ease.</small>}
+      <dl className="pfv">
+        <div><dt>Experience</dt><dd>{years ? `${years} year${years === '1' ? '' : 's'}` : NOT_YET}</dd></div>
+        <div><dt>Gender</dt><dd>{gender || NOT_YET}</dd></div>
+        <div><dt>City</dt><dd>{value.city.trim() || <span className="pfv-none">Not shown</span>}</dd></div>
+        <div><dt>Session fee</dt><dd>{fee ? rupees(fee) : NOT_YET}</dd></div>
+        <div className="wide"><dt>About</dt><dd className="pfv-about">{value.about.trim() || NOT_YET}</dd></div>
+        <div className="wide">
+          <dt>Specialties</dt>
+          <dd>{value.specialties.length ? <span className="pfv-tags">{value.specialties.map((x) => <span key={x}>{x}</span>)}</span> : NOT_YET}</dd>
+        </div>
+        <div className="wide">
+          <dt>Languages</dt>
+          <dd>{value.languages.length ? <span className="pfv-tags">{value.languages.map((x) => <span key={x}>{x}</span>)}</span> : NOT_YET}</dd>
+        </div>
+      </dl>
+    </Panel>
+  )
+}
+
+/** The profile editor, in a popup. Closing keeps unsaved edits; Discard drops them. */
+function ProfileModal({ therapist, value, onChange, photoDraft, onPhotoDraft, onSave, onDiscard, onClose, saving, dirty, msg }) {
+  const set = (k) => (e) => onChange({ ...value, [k]: e.target.value })
+  const info = PROFESSION[therapist.profession] || {}
+  return (
+    <Modal title="Edit profile" wide onClose={onClose}>
+      <PhotoField therapist={therapist} profile={value} draft={photoDraft} onDraft={onPhotoDraft} />
+      <small className="hint">Your name, {therapist.profile?.fullName}, comes from your verified credentials and can't be changed here.</small>
       <div className="g2">
         <Field label="Title" value={value.title} onChange={set('title')} maxLength={60} placeholder={info.label} />
         <Field label="Years of experience" type="number" min="0" max="60" value={value.yearsExperience} onChange={set('yearsExperience')} />
@@ -136,9 +180,14 @@ function ProfileForm({ therapist, value, onChange, onSave, saving, dirty, msg })
       />
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
       <div className="rowb end">
+        {dirty ? (
+          <Button type="button" variant="ghost" onClick={onDiscard}>Discard changes</Button>
+        ) : (
+          <Button type="button" variant="ghost" onClick={onClose}>Close</Button>
+        )}
         <Button busy={saving} disabled={!dirty} onClick={onSave}>Save profile</Button>
       </div>
-    </Panel>
+    </Modal>
   )
 }
 
@@ -150,23 +199,25 @@ function localIssues(s) {
   return ''
 }
 
-/** The weekly hours at a glance; opens the editor. */
+/** The weekly hours at a glance; Edit availability opens the editor. */
 function ScheduleCard({ value, dirty, onOpen }) {
   const days = DAYS.filter(([d]) => value.weekly[d]?.length)
   const perWeek = days.reduce((n, [d]) => n + sessionsIn(value.weekly[d], value.sessionMinutes, value.bufferMinutes), 0)
   return (
-    <button type="button" className="pnl wkc" onClick={onOpen} aria-label="Weekly availability. Change your hours">
+    <section className="pnl wkc" aria-label="Weekly availability">
       <div className="wkch">
         <span className="wkci"><Icon name="clock" size={20} /></span>
         <div className="f1">
           <strong>Weekly availability</strong>
           <small>
-            {value.sessionMinutes}-minute sessions · {value.bufferMinutes ? `${value.bufferMinutes}-minute breaks` : 'no breaks'}
+            {value.sessionMinutes}‑minute sessions · {value.bufferMinutes ? `${value.bufferMinutes}‑minute breaks` : 'no breaks'}
             {perWeek > 0 && ` · ${perWeek} session${perWeek === 1 ? '' : 's'} a week`}
           </small>
         </div>
-        {dirty && <Chip tone="wait">Unsaved changes</Chip>}
-        <span className="wkce">Edit<Icon name="chev" size={16} /></span>
+        <div className="pfv-acts">
+          {dirty && <Chip tone="wait">Unsaved changes</Chip>}
+          <Button variant="sec" size="sm" icon="edit" onClick={onOpen}>Edit availability</Button>
+        </div>
       </div>
       {days.length ? (
         <dl className="wkcd">
@@ -183,7 +234,7 @@ function ScheduleCard({ value, dirty, onOpen }) {
       {value.timeOff.length > 0 && (
         <small className="wkcn">{value.timeOff.length} time off period{value.timeOff.length === 1 ? '' : 's'} planned</small>
       )}
-    </button>
+    </section>
   )
 }
 
@@ -388,9 +439,10 @@ function ReviewsSheet({ therapist, onClose }) {
   )
 }
 
-function Preview({ therapist, profile, schedule, onClose }) {
+function Preview({ therapist, profile, schedule, photoDraft, onClose }) {
   const [sheet, setSheet] = useState(false)
   const earliest = useEarliest(therapist.id)
+  const photo = usePhotoShown(therapist, photoDraft)
   const name = therapist.profile?.fullName || ''
   const job = PROFESSION[therapist.profession]?.label || 'Therapist'
   const title = profile.title.trim()
@@ -412,7 +464,11 @@ function Preview({ therapist, profile, schedule, onClose }) {
             <Icon name="back" size={22} />
           </div>
           <div className="apx-head">
-            <span className="apx-av" aria-hidden="true">{initials(name)}</span>
+            {photo ? (
+              <img className="apx-av" src={photo} alt="" />
+            ) : (
+              <span className="apx-av" aria-hidden="true">{initials(name)}</span>
+            )}
             <div>
               <h4>{name}</h4>
               <p className="apx-mu">{title || job}</p>
@@ -515,10 +571,13 @@ export default function Profile() {
   const [preview, setPreview] = useState(false)
   const [rules, setRules] = useState(false)
   const [hours, setHours] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [photoDraft, setPhotoDraft] = useState(null) // null: no change; { blob, url }; 'remove'
 
   const savedProfile = useMemo(() => canonProfile(initialProfile(t)), [t])
   const savedSchedule = useMemo(() => canonSchedule(initialSchedule(t)), [t])
-  const pDirty = canonProfile(profile) !== savedProfile
+  const textDirty = canonProfile(profile) !== savedProfile
+  const pDirty = textDirty || photoDraft != null
   const sDirty = canonSchedule(schedule) !== savedSchedule
   const verified = t.verificationStatus === 'Verified'
   const missing = missingForPublish(profile, schedule)
@@ -527,15 +586,25 @@ export default function Profile() {
     setBusy('profile')
     setPMsg(null)
     try {
-      await api('/therapists/me/profile', {
-        method: 'PUT',
-        body: {
-          ...profile,
-          yearsExperience: profile.yearsExperience === '' ? null : Number(profile.yearsExperience),
-          sessionFee: profile.sessionFee === '' ? null : Number(profile.sessionFee),
-        },
-      })
+      // The text first: it is what the server checks. Then the photo.
+      if (textDirty) {
+        await api('/therapists/me/profile', {
+          method: 'PUT',
+          body: {
+            ...profile,
+            yearsExperience: profile.yearsExperience === '' ? null : Number(profile.yearsExperience),
+            sessionFee: profile.sessionFee === '' ? null : Number(profile.sessionFee),
+          },
+        })
+      }
+      if (photoDraft === 'remove') await removePhoto()
+      else if (photoDraft) {
+        const r = await uploadPhoto(photoDraft.blob)
+        primePhoto(t.id, r.photoVersion, photoDraft.blob) // shown at once, not downloaded again
+      }
+      setPhotoDraft(null)
       setPMsg({ tone: 'ok', text: t.published ? 'Saved. Your public profile is updated.' : 'Saved.' })
+      setEditing(false)
     } catch (e) {
       setPMsg({ tone: 'error', text: e.message })
     }
@@ -592,7 +661,7 @@ export default function Profile() {
                   {t.published
                     ? t.profile?.gender
                       ? 'Clients can find you and book your open times. Changes you save go live straight away.'
-                      : 'Please answer the new gender question below, so clients who filter by it can find you.'
+                      : 'Please answer the new gender question (Edit profile), so clients who filter by it can find you.'
                     : missing.length
                       ? `To publish, add: ${missing.join(' · ')}`
                       : pDirty || sDirty
@@ -614,7 +683,19 @@ export default function Profile() {
           </Panel>
         )}
         <div className="g2w">
-          <ProfileForm therapist={t} value={profile} onChange={setProfile} onSave={saveProfile} saving={busy === 'profile'} dirty={pDirty} msg={pMsg} />
+          <div className="stack">
+            <ProfileCard
+              therapist={t}
+              value={profile}
+              photoDraft={photoDraft}
+              dirty={pDirty}
+              onEdit={() => {
+                setPMsg(null)
+                setEditing(true)
+              }}
+            />
+            {pMsg && !editing && pMsg.tone !== 'error' && <Alert tone={pMsg.tone}>{pMsg.text}</Alert>}
+          </div>
           <div className="stack">
             <ScheduleCard
               value={schedule}
@@ -654,7 +735,27 @@ export default function Profile() {
           msg={sMsg?.tone === 'error' ? sMsg : null}
         />
       )}
-      {preview && <Preview therapist={t} profile={profile} schedule={schedule} onClose={() => setPreview(false)} />}
+      {editing && (
+        <ProfileModal
+          therapist={t}
+          value={profile}
+          onChange={setProfile}
+          photoDraft={photoDraft}
+          onPhotoDraft={setPhotoDraft}
+          onSave={saveProfile}
+          onDiscard={() => {
+            setProfile(initialProfile(t))
+            setPhotoDraft(null)
+            setPMsg(null)
+            setEditing(false)
+          }}
+          onClose={() => setEditing(false)}
+          saving={busy === 'profile'}
+          dirty={pDirty}
+          msg={pMsg?.tone === 'error' ? pMsg : null}
+        />
+      )}
+      {preview && <Preview therapist={t} profile={profile} schedule={schedule} photoDraft={photoDraft} onClose={() => setPreview(false)} />}
     </>
   )
 }
