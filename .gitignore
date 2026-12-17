@@ -50,3 +50,6 @@ Thumbs.db
 ml/face/.venv/
 ml/face/data/
 ml/face/runs/
+
+# Security demo: the Bruno app and its data (the attacks themselves are tracked)
+security-demo/tools/

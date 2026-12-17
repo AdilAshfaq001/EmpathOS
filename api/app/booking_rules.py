@@ -34,7 +34,7 @@ MIN_SESSIONS = 10
 SUSPEND_BROKEN = 3.0
 SUSPEND_DAYS = (30, 90, 365)  # then permanent
 REFUND_WORKING_DAYS = 5  # section 3
-AUTO_END_AFTER = 15 * MIN  # nobody pressed End: the session ends by itself this long after the planned end
+AUTO_END_AFTER = 15 * MIN  # nobody pressed End: the session ends by itself this long after the booked end
 
 FOREVER = datetime.fromisoformat("9999-01-01T00:00:00+00:00")
 
@@ -133,6 +133,17 @@ def working_days_after(at: datetime, days: int = REFUND_WORKING_DAYS) -> datetim
         at += DAY
         days -= at.weekday() < 5
     return at
+
+
+# ---------------------------------------------------------------- early starts
+def running(a: dict) -> tuple[datetime, datetime]:
+    """When the session really runs, as (start, planned end). The room opens before the
+    booked time; if both were in the call by then, the session started at that moment and
+    its full length ends that much sooner. Otherwise it's the booked time: a late start
+    doesn't push the end back. Used for ending a session and walking out. No-shows,
+    reminders, cancelling and the automatic end keep the booked time."""
+    start, end, both = a["start"], a["end"], a.get("togetherAt")
+    return (both, both + (end - start)) if both and both < start else (start, end)
 
 
 # ---------------------------------------------------------------- broken sessions

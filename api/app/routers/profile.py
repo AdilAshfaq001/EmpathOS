@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .. import appointments as ap
-from .. import audit, reliability, slots
+from .. import audit, licenses, reliability, slots
 from .. import booking_rules as rules
 from ..firebase import DELETE_FIELD, SERVER_TIMESTAMP, db
 from ..security import VERIFIED, Principal, therapist
@@ -224,6 +224,9 @@ def publish(body: PublishIn, p: Principal = Depends(therapist)):
     if body.published:
         if t.get("verificationStatus") != VERIFIED:
             raise HTTPException(403, "You can publish your profile once you're verified.")
+        if licenses.expired(t, ap.now()):
+            raise HTTPException(403, "Your PMDC registration has expired. Send the renewed one from Account and security; "
+                                     "your profile can be shown again once it's approved.")
         missing = missing_for_publish(t)
         if missing:
             raise HTTPException(400, "Before publishing, add " + ", ".join(missing) + ".")
@@ -288,7 +291,9 @@ async def save_photo(file: UploadFile = File(...), p: Principal = Depends(therap
         raise HTTPException(400, "The picture is too small. Choose one at least 128 pixels wide.")
     if max(w, h) > PHOTO_MAX_SIDE:
         raise HTTPException(400, "The picture is too large. Choose one at most 1024 pixels wide.")
-    version = int(p.therapist.get("photoVersion") or 0) + 1
+    # Counts on after a removal too: apps that still hold the old photo only
+    # download a new one when its version is higher.
+    version = int(p.therapist.get("photoVersion") or p.therapist.get("lastPhotoVersion") or 0) + 1
     _photo_ref(p.uid).set({"data": data, "mime": mime, "version": version, "updatedAt": SERVER_TIMESTAMP})
     db().collection("therapists").document(p.uid).update({"photoVersion": version, "updatedAt": SERVER_TIMESTAMP})
     audit.log(p, "Changed profile photo", "therapist", p.uid, p.name)
@@ -297,8 +302,10 @@ async def save_photo(file: UploadFile = File(...), p: Principal = Depends(therap
 
 @router.delete("/photo")
 def remove_photo(p: Principal = Depends(therapist)):
+    last = int(p.therapist.get("photoVersion") or p.therapist.get("lastPhotoVersion") or 0)
     _photo_ref(p.uid).delete()
-    db().collection("therapists").document(p.uid).update({"photoVersion": DELETE_FIELD, "updatedAt": SERVER_TIMESTAMP})
+    db().collection("therapists").document(p.uid).update(
+        {"photoVersion": DELETE_FIELD, "lastPhotoVersion": last, "updatedAt": SERVER_TIMESTAMP})
     audit.log(p, "Removed profile photo", "therapist", p.uid, p.name)
     return {"photoVersion": None}
 

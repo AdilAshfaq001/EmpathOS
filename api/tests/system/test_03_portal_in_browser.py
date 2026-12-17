@@ -78,7 +78,7 @@ def servers(tmp_path_factory):
     api_port, web_port = free_port(), free_port()
     web = f"http://localhost:{web_port}"
     out = tmp_path_factory.mktemp("portal")
-    env = {k: v for k, v in os.environ.items() if k != "EMPATHOS_UNIT_TESTS"}
+    env = {k: v for k, v in os.environ.items() if k not in ("EMPATHOS_UNIT_TESTS", "RATE_LIMITS")}
     build = subprocess.run([NPX, "vite", "build", "--outDir", str(out), "--emptyOutDir", "--logLevel", "error"],
                            cwd=PORTAL_DIR, env={**env, "VITE_API_URL": f"http://localhost:{api_port}"},
                            capture_output=True, text=True)
@@ -153,7 +153,7 @@ def test_therapist_portal_end_to_end(servers, world, tmp_path):
             # ---- sign in: password, then the authenticator code
             page.goto(servers)
             page.get_by_label("Email").fill(t.email)
-            page.get_by_label("Password").fill(t.pw)
+            page.get_by_role("textbox", name="Password").fill(t.pw)
             page.get_by_role("button", name="Continue").click()
             expect(page.get_by_role("heading", name="Enter your code")).to_be_visible()
             page.get_by_label("Digit 1").click()
@@ -235,7 +235,7 @@ def test_therapist_portal_end_to_end(servers, world, tmp_path):
             assert box and box["width"] > 900, f"clients table doesn't fill the card: {box}"
             row.click()
             page.get_by_role("tab", name=re.compile("^Shared journals")).click()
-            expect(page.get_by_text("I thought it would go worse.")).to_be_visible()
+            expect(page.get_by_text("I thought it would go worse.")).to_have_count(2)  # the list and the open entry
             expect(page.get_by_text("Read-only")).to_be_visible()
             snap("4-shared-journal")
 
@@ -260,3 +260,5 @@ def test_therapist_portal_end_to_end(servers, world, tmp_path):
             ctx.close()
             browser.close()
     assert not errors, f"uncaught errors in the portal: {errors}"
+    blocked = [c for c in console if "Content Security Policy" in c]
+    assert not blocked, f"the security policy blocks something the portal needs: {blocked}"

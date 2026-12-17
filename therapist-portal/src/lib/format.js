@@ -56,6 +56,7 @@ export const FILE_LABELS = {
   qualification_certificate: 'Psychiatry qualification certificate',
   attested_degree: 'HEC-attested degree',
   experience_certificate: 'Experience certificate',
+  pmdc_renewal: 'Renewed PMDC certificate',
 }
 
 export function initials(name = '') {

@@ -19,7 +19,7 @@ os.environ["DEEPGRAM_API_KEY"] = "dg-unit-test-key"  # never sent anywhere: voic
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import appointments, firebase, keys, topics, video  # noqa: E402
+from app import appointments, firebase, keys, protect, topics, video  # noqa: E402
 from app import booking_rules as rules  # noqa: E402
 from app.routers import voice  # noqa: E402
 from app.config import get_settings  # noqa: E402
@@ -180,6 +180,7 @@ def world():
     fdb, fauth, fvideo = FakeFirestore(), FakeAuth(), FakeVideo()
     firebase.use_test_backends(fdb, fauth)
     video.set_backend(fvideo)
+    protect.reset()
     keys.clear_cache()
     get_settings.cache_clear()
     yield World(fdb, fauth, fvideo)

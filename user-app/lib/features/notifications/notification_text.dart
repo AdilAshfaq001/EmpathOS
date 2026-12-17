@@ -58,6 +58,9 @@ String notificationText(AppNotification n) {
       final reason = (p['reason'] as String?)?.trim() ?? '';
       if (p['by'] != 'therapist') return 'Your session$on was cancelled.$refund';
       return '$therapist had to cancel your session$on.$refund${reason.isEmpty ? '' : ' “$reason”'}';
+    case 'therapist_license':
+      return "$therapist's registration is being renewed. Your session$on still goes ahead, and you can cancel or "
+          'reschedule it as usual.';
     case 'appointment_reminder':
       final who = name('with', 'your therapist');
       if (p['kind'] != 'soon') return 'Reminder: your session with $who is$on.';

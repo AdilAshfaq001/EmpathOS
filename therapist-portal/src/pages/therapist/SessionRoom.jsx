@@ -16,7 +16,7 @@ import { Alert, Button, Loading, Modal, Tabs } from '../../components/ui'
 import PageEditor from '../../components/notebook/PageEditor'
 import { FollowUps, PinnedSummary } from '../../components/notebook/parts'
 import { api } from '../../lib/api'
-import { S, brokenText, fmtSlot, fmtSpan, fmtTime, useNow } from '../../lib/appointments'
+import { S, brokenText, fmtSlot, fmtSpan, fmtTime, runningTimes, useNow } from '../../lib/appointments'
 import { toDate } from '../../lib/format'
 import { notebookId, pageLabel, pastSessionPages, useNotebook, useTemplates } from '../../lib/notebooks'
 import {
@@ -331,7 +331,7 @@ const GRACE = 15 * 60e3 // graceMin: the no-show period, when nobody can end the
 const CLIENT_GONE = 5 * 60e3 // the client counts as gone after this long out of the call
 const ASK_AGAIN = 2 * 60e3 // after a no, or no answer, asking again waits this long
 
-/** Once the planned time is up: when the session will close by itself. */
+/** Once the planned time is up: when the session will close by itself (after the booked end). */
 function AutoEndNotice({ endMs, now }) {
   const at = endMs + AUTO_END
   const left = at - now.getTime()
@@ -353,12 +353,12 @@ const secs = (ms) => `${Math.max(0, Math.ceil(ms / 1000))} s`
  * asked first (they must say yes); a client who has been gone 5 minutes isn't. The API
  * decides; this only explains (api/app/booking.py end_check).
  */
-function EndModal({ name, startMs, endMs, clientHere, clientLeftMs, askState, askUntilMs, askAnsweredMs, onEnd, onClose }) {
+function EndModal({ name, startMs, endMs, clientHere, clientLeftMs, askState, askUntilMs, askAnsweredMs, anytime, onEnd, onClose }) {
   const now = useNow(1000).getTime()
   const first = name.split(' ')[0]
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const early = endMs - now > EARLY_END
+  const early = !anytime && endMs - now > EARLY_END
   const waiting = askState === 'asked' && now <= askUntilMs
   const said = askState === 'declined' ? 'no' : askState === 'asked' && now > askUntilMs ? 'none' : ''
   const againAt = said ? (said === 'no' ? askAnsweredMs : askUntilMs) + ASK_AGAIN : 0
@@ -491,6 +491,7 @@ const VideoStage = memo(function VideoStage({
   startMs,
   endMs,
   startedAtMs,
+  togetherMs,
   name,
   noShowBy,
   endedBy,
@@ -501,13 +502,16 @@ const VideoStage = memo(function VideoStage({
   askState,
   askUntilMs,
   askAnsweredMs,
+  anytime, // a demo booking (joinAnytime): joined and ended whenever they like
 }) {
   const now = useNow(15000)
   const call = useCall(aid)
   const [ending, setEnding] = useState(false)
   const [leaving, setLeaving] = useState(false)
-  const a = { id: aid, status, start: new Date(startMs), end: new Date(endMs), noShowBy }
+  const a = { id: aid, status, start: new Date(startMs), end: new Date(endMs), noShowBy, joinAnytime: anytime }
   const phase = joinPhase(a, now)
+  // Ending follows when the session really started; joining and the automatic end keep the booked time.
+  const { runStartMs, runEndMs } = runningTimes(startMs, endMs, togetherMs)
   const inCall = call.phase === 'call'
 
   // Attendance comes from LiveKit via the API (never from this page). Polling keeps the
@@ -545,7 +549,7 @@ const VideoStage = memo(function VideoStage({
     leave('ended') // the ended screen replaces the call, and any open dialog with it
   }, [status, inCall, leave, markEnding])
 
-  const endProps = { name, startMs, endMs, clientLeftMs, askState, askUntilMs, askAnsweredMs, onEnd: endSession, onClose: () => setEnding(false) }
+  const endProps = { name, startMs: runStartMs, endMs: runEndMs, clientLeftMs, askState, askUntilMs, askAnsweredMs, anytime, onEnd: endSession, onClose: () => setEnding(false) }
   const earlyNote =
     earlyState === 'agreed'
       ? `${name} agreed to end ${earlyMin} min early, so you're paid in full.`
@@ -581,7 +585,7 @@ const VideoStage = memo(function VideoStage({
             </p>
           )}
           {status === S.COMPLETED && endedBy === 'system' && earlyState !== 'walked_out' && (
-            <p className="wp">Nobody ended it, so it ended automatically 15 minutes after the planned end.</p>
+            <p className="wp">Nobody ended it, so it ended automatically 15 minutes after the booked end.</p>
           )}
           {status === S.COMPLETED && earlyNote && <p className="wp">{earlyNote}</p>}
           <p className="wp">Your notes for this session stay available on the right.</p>
@@ -603,13 +607,13 @@ const VideoStage = memo(function VideoStage({
             )}
           </Alert>
         )}
-        {left && status === S.IN_PROGRESS && clientHere && endMs - now.getTime() > EARLY_END && (
+        {left && !anytime && status === S.IN_PROGRESS && clientHere && runEndMs - now.getTime() > EARLY_END && (
           <Alert tone="warn">
-            {name} is still in the call. Rejoin before {fmtTime(new Date(endMs))}: if you don't and they stay, it counts as
+            {name} is still in the call. Rejoin before {fmtTime(new Date(runEndMs))}: if you don't and they stay, it counts as
             walking out and they get the missed time refunded.
           </Alert>
         )}
-        {status === S.IN_PROGRESS && now.getTime() >= endMs && <AutoEndNotice endMs={endMs} now={now} />}
+        {status === S.IN_PROGRESS && !anytime && now.getTime() >= runEndMs && <AutoEndNotice endMs={endMs} now={now} />}
         {phase === 'early' && (
           <Alert tone="info">
             The room opens {fmtCountdown(opensAt(a).getTime() - now.getTime())}. Check your camera and microphone in the
@@ -632,10 +636,10 @@ const VideoStage = memo(function VideoStage({
 
   const r = call.remote
   const reconnecting = call.conn === 'reconnecting' || call.conn === 'signalReconnecting'
-  const timeUp = now.getTime() >= endMs
-  const opensEnd = startMs + GRACE
-  const tooSoon = now.getTime() < opensEnd && endMs - now.getTime() > EARLY_END
-  const leaveEarly = status === S.IN_PROGRESS && r.present && endMs - now.getTime() > EARLY_END
+  const timeUp = !anytime && now.getTime() >= runEndMs
+  const opensEnd = runStartMs + GRACE
+  const tooSoon = !anytime && now.getTime() < opensEnd && runEndMs - now.getTime() > EARLY_END
+  const leaveEarly = !anytime && status === S.IN_PROGRESS && r.present && runEndMs - now.getTime() > EARLY_END
   return (
     <div className="rv">
       <div className="rvb">
@@ -749,8 +753,8 @@ const VideoStage = memo(function VideoStage({
       {leaving && (
         <LeaveModal
           name={name}
-          startMs={startMs}
-          endMs={endMs}
+          startMs={runStartMs}
+          endMs={runEndMs}
           onClose={() => setLeaving(false)}
           onLeave={() => {
             setLeaving(false)
@@ -866,12 +870,6 @@ export default function SessionRoom() {
       <PageHeader
         title={`Session with ${a.userDisplayName}`}
         crumb={crumb}
-        right={
-          <span className="nrw">
-            <Icon name="lock" size={14} />
-            Not recorded
-          </span>
-        }
       />
       <div className="wc roomw">
         <div className="room">
@@ -881,6 +879,7 @@ export default function SessionRoom() {
             startMs={a.start.getTime()}
             endMs={a.end.getTime()}
             startedAtMs={started ? started.getTime() : null}
+            togetherMs={toDate(a.togetherAt)?.getTime() ?? null}
             name={a.userDisplayName || 'Your client'}
             noShowBy={a.noShowBy}
             endedBy={a.endedBy}
@@ -891,6 +890,7 @@ export default function SessionRoom() {
             askState={a.endRequest?.state}
             askUntilMs={toDate(a.endRequest?.until)?.getTime() ?? null}
             askAnsweredMs={toDate(a.endRequest?.answeredAt)?.getTime() ?? null}
+            anytime={!!a.joinAnytime}
           />
           <RoomNotebook nid={notebookId(a.therapistId, a.userId)} aid={a.id} />
         </div>

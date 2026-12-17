@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 os.environ.setdefault("RUN_SCHEDULER", "false")
+os.environ["RATE_LIMITS"] = "false"  # one machine creates all these accounts; test_03 runs a backend with them on
 
 if os.environ.get("EMPATHOS_UNIT_TESTS"):
     pytest.skip("system tests can't share a process with the unit tests (fakes are active)",

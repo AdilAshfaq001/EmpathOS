@@ -4,8 +4,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
 
-/// The Safety Hub button is on every main screen, including video calls
-/// (FR3.1). Until the Safety Hub module (contacts, Anchor Cards) is built,
+/// The Safety Hub button is on every main screen, and in a call while
+/// the therapist isn't there (FR3.1, DEVIATIONS.md). Until the Safety Hub module (contacts, Anchor Cards) is built,
 /// it offers emergency numbers.
 Future<void> showSafetySheet(BuildContext context, {VoidCallback? onLeaveCall}) => showAppSheet<void>(
       context,

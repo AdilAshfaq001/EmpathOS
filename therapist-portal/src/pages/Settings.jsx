@@ -5,6 +5,7 @@ import { PageHeader } from '../components/AppShell'
 import BackupCodes from '../components/BackupCodes'
 import CodeInput from '../components/CodeInput'
 import Icon from '../components/Icon'
+import LicenseCard from '../components/LicenseCard'
 import { Alert, Badge, Button, Modal, Panel } from '../components/ui'
 import { api } from '../lib/api'
 import { fmtDate, PROFESSION } from '../lib/format'
@@ -116,12 +117,24 @@ export default function Settings() {
         {t && (
           <Panel title="Verification">
             {t.verificationStatus === 'Verified' ? (
-              <div className="lr">
-                <Icon name="check" size={18} className="okt" />
-                <div className="f1">
-                  <Badge>{t.badge || PROFESSION[t.profession]?.badge}</Badge>
-                  <small>Verified {fmtDate(t.verifiedAt, { year: 'numeric' })} · shown on your public profile</small>
+              <div className="att">
+                <div className="lr">
+                  <Icon name="check" size={18} className="okt" />
+                  <div className="f1">
+                    <Badge>{t.badge || PROFESSION[t.profession]?.badge}</Badge>
+                    <small>Verified {fmtDate(t.verifiedAt, { year: 'numeric' })} · shown on your public profile</small>
+                  </div>
                 </div>
+                {t.licenseExpiry ? (
+                  <LicenseCard t={t} />
+                ) : (
+                  t.profession === 'clinical_psychologist' && (
+                    <div className="lr">
+                      <Icon name="cal" size={18} className="mu" />
+                      <div className="f1"><strong>No expiry date</strong><small>Your degree doesn't need renewing</small></div>
+                    </div>
+                  )
+                )}
               </div>
             ) : (
               <p className="wp">Status: {t.verificationStatus}</p>

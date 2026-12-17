@@ -360,11 +360,34 @@ describe('session room (M18)', () => {
     expect(screen.getByRole('button', { name: 'End session' })).toBeInTheDocument()
   })
 
+  it('counts from when both joined if that was before the booked time', async () => {
+    lk.camError = null
+    serve()
+    const user = userEvent.setup()
+    const now = Date.now()
+    // Booked 5 minutes ago for 50 minutes, but both were there 10 minutes before that.
+    const start = new Date(now - 6 * min)
+    renderRoom(appt({ status: 'In progress', start, end: new Date(now + 44 * min), startedAt: new Date(now - 16 * min), togetherAt: new Date(now - 16 * min) }))
+    await user.click(await screen.findByRole('button', { name: 'Join session' }))
+    expect(await screen.findByRole('button', { name: 'End session' })).toBeEnabled()
+  })
+
+  it('reaches its full length sooner after an early start, and still closes by the booked end', async () => {
+    lk.camError = null
+    serve()
+    const user = userEvent.setup()
+    const now = Date.now()
+    renderRoom(appt({ status: 'In progress', start: new Date(now - 45 * min), end: new Date(now + 5 * min), togetherAt: new Date(now - 55 * min) }))
+    await user.click(await screen.findByRole('button', { name: 'Join session' }))
+    expect(await screen.findByText('Session time reached.')).toBeInTheDocument()
+    expect(screen.getByText(/The session will end automatically in (19|20) min/)).toBeInTheDocument()
+  })
+
   it('says when a session ended by itself at the time limit', () => {
     serve()
     renderRoom(appt({ status: 'Completed', endedBy: 'system' }))
     expect(screen.getByText('This session has ended.')).toBeInTheDocument()
-    expect(screen.getByText(/ended automatically 15 minutes after the planned end/)).toBeInTheDocument()
+    expect(screen.getByText(/ended automatically 15 minutes after the booked end/)).toBeInTheDocument()
   })
 
   it('shows ended sessions as closed, with the notes still open', async () => {

@@ -27,6 +27,7 @@ const Client = lazy(() => import('./pages/therapist/Client'))
 import Audit from './pages/admin/Audit'
 import Case from './pages/admin/Case'
 import Queue from './pages/admin/Queue'
+import Renewal from './pages/admin/Renewal'
 import Therapists from './pages/admin/Therapists'
 
 function AccountProblem() {
@@ -108,6 +109,7 @@ export default function App() {
         <Route element={<AppShell admin />}>
           <Route path="/admin" element={<Queue />} />
           <Route path="/admin/cases/:tid" element={<Case />} />
+          <Route path="/admin/renewals/:tid" element={<Renewal />} />
           <Route path="/admin/therapists" element={<Therapists />} />
           <Route path="/admin/audit" element={<Audit />} />
           <Route path="/admin/settings" element={<Settings />} />

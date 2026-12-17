@@ -2,13 +2,14 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from . import appointments as appointments_logic
-from . import reliability, security, topics
+from . import licenses, protect, reliability, security, topics
 from .routers import admin, appointments, auth_mfa, clients, journals, notebooks, profile, therapists, users, voice, webhooks
 
 log = logging.getLogger("empathos")
@@ -31,6 +32,9 @@ async def lifespan(app: FastAPI):
                           max_instances=1, coalesce=True)
         scheduler.add_job(reliability.refresh_all, "cron", hour=0, minute=30, id="reliability",
                           misfire_grace_time=3600, coalesce=True)
+        # Hourly, and soon after starting: a server that was off overnight still catches it.
+        scheduler.add_job(licenses.check_all, "interval", hours=1, id="licenses", max_instances=1, coalesce=True,
+                          next_run_time=datetime.now(timezone.utc) + timedelta(seconds=20))
         scheduler.add_job(topics.sweep, "interval", minutes=get_settings().journal_sweep_minutes, id="journal_topics",
                           max_instances=1, coalesce=True)
         scheduler.start()
@@ -40,7 +44,11 @@ async def lifespan(app: FastAPI):
         scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="EmpathOS API", version="0.3.0", lifespan=lifespan)
+# /docs lists every endpoint, so it is off unless API_DOCS=true.
+_docs = {} if get_settings().api_docs else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="EmpathOS API", version="0.3.0", lifespan=lifespan, dependencies=[Depends(protect.safe_ids)], **_docs)
+
+app.add_middleware(protect.Protect)  # before CORS, so the portal can read a refusal
 
 app.add_middleware(
     CORSMiddleware,

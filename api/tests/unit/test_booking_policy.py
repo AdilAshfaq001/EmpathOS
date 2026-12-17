@@ -628,8 +628,8 @@ def test_other_therapists_free_around_the_time(world, clock):
 
 
 # ------------------------------------------------------------ section 3: money after the session
-def _hold_session(f):
-    f.c.go(f.a()["start"] - 5 * M)
+def _hold_session(f, early=0):
+    f.c.go(f.a()["start"] - early * M)
     f.t("join")
     f.u("join")
     f.w.lk.connect(f.aid, f"therapist-{f.tid}")
@@ -684,6 +684,29 @@ def _back(f, side):
     f.t("presence")
 
 
+def test_a_demo_booking_is_joined_and_ended_at_any_time(flow):
+    f = flow.book(2 * D)
+    assert "You can join from" in f.no(f.utok, "join")
+    f.w.db.document(f"appointments/{f.aid}").update({"joinAnytime": True})
+    _hold_session(f, early=24 * 60)
+    f.c.go(f.a()["start"] - 23 * H)
+    _leave(f, "therapist")
+    f.c.go(f.a()["end"] + 5 * H)  # no walking out, no automatic end
+    ap.tick(f.c.at)
+    assert f.a()["status"] == "In progress"
+    assert f.t("end")["status"] == "Completed" and f.ledger()["payout"] == 3000
+
+
+def test_a_demo_booking_nobody_joined_is_not_a_no_show(flow):
+    f = flow.book(5 * H)
+    f.w.db.document(f"appointments/{f.aid}").update({"joinAnytime": True})
+    for at in (f.a()["start"], f.a()["end"] + 5 * H):
+        f.c.go(at)
+        ap.tick(at)
+    assert f.a()["status"] == "Ready"
+    f.u("join")
+
+
 # ------------------------------------------------------------ ending early (DEVIATIONS.md, Booking)
 def test_nobody_can_end_in_the_first_15_minutes(flow):
     f = flow.book(5 * H)
@@ -691,6 +714,71 @@ def test_nobody_can_end_in_the_first_15_minutes(flow):
     f.c.go(f.a()["start"] + 14 * M)
     assert "can't be ended in the first 15 minutes" in f.no(f.ttok, "end")
     assert f.a()["status"] == "In progress" and not f.a().get("endRequest")
+
+
+def test_an_early_start_moves_the_ending_rules_with_it(flow):
+    f = flow.book(5 * H)
+    start, end = f.a()["start"], f.a()["end"]
+    _hold_session(f, early=10)
+    assert f.a()["togetherAt"] == start - 10 * M
+    f.c.go(start + 4 * M)  # 14 minutes in
+    assert "can't be ended in the first 15 minutes" in f.no(f.ttok, "end")
+    f.c.go(start + 5 * M)
+    assert f.t("end")["status"] == "asked"
+    f.u("end-answer", agreed=False)
+    f.c.go(end - 10 * M)  # the full 50 minutes are over: nobody has to be asked
+    assert f.t("end") == {"status": "Completed", "roomClosed": True, "early": None}
+
+
+def test_an_early_start_still_closes_by_the_booked_end(flow):
+    f = flow.book(5 * H)
+    _hold_session(f, early=10)
+    end = f.a()["end"]
+    f.c.go(end + 14 * M)
+    ap.tick(f.c.at)
+    assert f.a()["status"] == "In progress"
+    f.c.go(end + 15 * M)
+    ap.tick(f.c.at)
+    assert (f.a()["status"], f.a()["endedAt"], f.ledger()["payout"]) == ("Completed", end + 15 * M, 3000)
+
+
+def test_walking_out_after_an_early_start_counts_the_time_really_missed(flow):
+    f = flow.book(5 * H)
+    _hold_session(f, early=10)
+    end = f.a()["end"] - 10 * M  # 50 minutes after they began
+    f.c.go(end - 20 * M)
+    _leave(f, "therapist")
+    f.c.go(end)
+    ap.tick(f.c.at)
+    a = f.a()
+    assert (a["status"], a["earlyEnd"]["minutes"], a["money"]["refund"]) == ("Completed", 20, 1200)
+
+
+def test_one_side_waiting_early_is_not_an_early_start(flow):
+    f = flow.book(5 * H)
+    start = f.a()["start"]
+    f.c.go(start - 10 * M)
+    f.t("join"), f.u("join")
+    _back(f, "therapist")
+    f.c.go(start - 8 * M)
+    _leave(f, "therapist")  # looked in and left before the client came
+    _back(f, "user")
+    assert f.a()["status"] == "In progress" and not f.a().get("togetherAt")
+    f.c.go(start)
+    _back(f, "therapist")
+    f.c.go(start + 10 * M)
+    assert "can't be ended in the first 15 minutes" in f.no(f.ttok, "end")
+
+
+def test_the_reason_for_declining_a_reschedule_stays_on_the_appointment(flow):
+    f = flow.book(5 * D)
+    f.u("reschedule", slotId=f.slot(6 * D))
+    f.t("reject", message="I'm away that week")
+    assert f.a()["moveRejectMessage"] == "I'm away that week" and f.a()["status"] == "Confirmed"
+    assert f.told(f.uid, "move_rejected")[0]["message"] == "I'm away that week"
+    f.u("reschedule", slotId=f.slot(7 * D))
+    f.u("withdraw")
+    assert f.a()["moveRejectMessage"] is None  # an old reason doesn't linger
 
 
 def test_ending_early_asks_the_client_in_the_call_and_yes_ends_it(flow):

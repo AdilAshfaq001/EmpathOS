@@ -1,0 +1,27 @@
+meta {
+  name: 06 Eve reads Sara's journal from the database
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{database}}/users/{{process.env.SARA_ID}}/journals/{{process.env.JOURNAL}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{eve_token}}
+}
+
+tests {
+  test("The database refuses to show Sara's journal", function () {
+    expect(res.getStatus()).to.be.oneOf([403]);
+  });
+}
+
+docs {
+  **Attack:** going around our server and asking the Firestore database directly.
+  **Try:** change SARA_ID to EVE_ID in the address. That is Eve's own journal, so it opens.
+  **Expected:** 403, from the database's own access rules.
+}

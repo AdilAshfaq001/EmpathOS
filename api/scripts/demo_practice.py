@@ -1,7 +1,7 @@
 """Fill a test therapist's account with a busy demo practice, to see the portal as a
 therapist who has worked for a while sees it. Run from api/ with the venv active:
 
-  # profile, weekly hours, six months of sessions, notes, reviews, shared journals
+  # profile, weekly hours, fourteen months of sessions, notes, reviews, shared journals
   # and upcoming bookings (run it again to start over with fresh requests)
   python -m scripts.demo_practice add you@example.com --name Adil --gender male
 
@@ -51,7 +51,52 @@ SCHEDULE = {
 
 # name, first session (days ago), days between, hour, how many at most, tags, summary, what they brought
 CLIENTS = [
-    ("Hira N.", 167, 14, 10, 99, ["anxiety", "work"],
+    ("Sana L.", 431, 14, 15, 18, ["relationship", "stress"],
+     "Banker, 34. Came with constant arguments at home and tension headaches. Learned to raise one thing at a time. "
+     "Finished after eight months, husband joined two sessions.",
+     ["Arguing most evenings, then not speaking for days. Headaches three times a week.",
+      "Wrote down what she wants to say before saying it. Two calm talks this week.",
+      "Husband joined today. Both agreed on one evening a week without phones.",
+      "One argument in the last month. It ended the same night.",
+      "Headaches rare now. Feels heard at home more often than not."]),
+    ("Bilal Q.", 396, 14, 18, 16, ["health anxiety"],
+     "Sales manager, 45. Worried about his heart after a colleague's death. Cardiology clear, twice. "
+     "Stopped checking his pulse. Finished, with a check-in if it returns.",
+     ["Checks his pulse many times a day. Two emergency visits in a month, both clear.",
+      "Checked his pulse five times a day instead of twenty.",
+      "Climbed the stairs at work without stopping to check.",
+      "Read a news story about heart disease and went on with his day."]),
+    ("Rabia D.", 342, 7, 13, 18, ["separation", "low mood"],
+     "Lecturer, 39. Separated after eleven years. Two school-age children. Finished well and went back to her research.",
+     ["Sleeps badly, cries when the children are away. Feels she has failed.",
+      "Told her two closest friends. Both stayed on the phone for hours.",
+      "First weekend alone with a plan: a film, lunch with her sister.",
+      "Applied for the conference she had dropped last year.",
+      "Talks about next year now, not only last year."]),
+    ("Kamran Y.", 298, 14, 10, 99, ["retirement", "grief"],
+     "Retired engineer, 63. Lost his wife three years ago and his routine last year. Does well with fixed plans in the "
+     "week. Son in Canada calls on Sundays.",
+     ["The days feel long and empty since he retired. Eats alone.",
+      "Walks every morning now. Talked about his wife for most of the hour.",
+      "Started to help at the neighbourhood school on Tuesdays.",
+      "Had two old colleagues over for tea.",
+      "Looks forward to Tuesdays. Plans to grow vegetables this winter."]),
+    ("Aleena G.", 251, 7, 17, 13, ["exams", "perfectionism"],
+     "A-level student, 18. Very high standards, stopped eating properly before exams. Parents supportive. "
+     "Finished after her results.",
+     ["Studies ten hours a day and skips meals. Says anything below first place is failure.",
+      "Three meals a day for a week. Handed in an essay without rewriting it.",
+      "Took a break every two hours. Marks stayed the same.",
+      "Results are in. Pleased, and surprised that she didn't cry."]),
+    ("Tariq J.", 214, 14, 19, 99, ["anger", "family"],
+     "Contractor, 42. Came because of his temper at home. Uses a twelve-minute walk before he answers. "
+     "Father had the same pattern.",
+     ["Shouts most days and regrets it at night. No violence at home, asked directly.",
+      "Left the room twice instead of shouting. Came back calmer both times.",
+      "Talked about his own father for the first time.",
+      "His son asked him to play football. That has not happened in a year.",
+      "One loud evening in six weeks. Said sorry the same night."]),
+    ("Hira N.", 265, 14, 10, 99, ["anxiety", "work"],
      "Product designer, 29. Generalised anxiety, worse around deadlines. Responds well to worry time and breathing. "
      "Aim: speak up in reviews without rehearsing the night before.",
      ["Worry is there most of the day, mainly about work. Checks messages until late.",
@@ -59,7 +104,7 @@ CLIENTS = [
       "Presented to the team on Tuesday. Heart racing for the first minutes, then it settled.",
       "A colleague's comment stayed in mind for two days. Noticed the thought and wrote it down.",
       "Two weeks without late-night message checking. More patient at home."]),
-    ("Usman K.", 160, 14, 17, 99, ["low mood", "medication"],
+    ("Usman K.", 236, 14, 17, 99, ["low mood", "medication"],
      "Accountant, 41. Second episode of low mood. On sertraline 50 mg since the third session, tolerated well. "
      "Brother is a strong support. Review dose every third session.",
      ["Low energy most mornings. Stopped going to Friday cricket.",
@@ -119,6 +164,18 @@ CLIENTS = [
 ]
 NEW = ["Ayla W.", "Rayyan H.", "Maham I."]  # have only sent a request
 
+# what a later session adds when the same theme goes on
+EXTRA = [
+    "Slept better than last time, five good nights out of seven.", "A harder week. One bad day, the rest was manageable.",
+    "Did the homework on most days and brought the notes.", "Forgot the diary. Went through the week from memory instead.",
+    "Family visit at the weekend, tiring but good.", "Less tense at work. Took a proper lunch break on three days.",
+    "Noticed the early signs sooner this time and used the breathing exercise.",
+    "Missed the evening walks because of the weather. Wants to start again.",
+    "A disagreement at home, talked about on the same day.", "Asked good questions about why the exercises work.",
+    "Energy is better in the mornings. Evenings are still slow.", "Saw friends twice, which is new.",
+    "Brought up an old worry. We agreed to look at it step by step.", "A quiet two weeks. Used the time to go over what helps.",
+]
+
 SEEN = ["Good eye contact, speech at a normal pace.", "Tired at the start, more open as we went on.",
         "Calm. Reflects well on the past week.", "Restless hands when talking about work, settled later.",
         "Warm and engaged. Laughed twice."]
@@ -136,7 +193,10 @@ SPECIAL = {
     ("Hira N.", 5): "client_early", ("Usman K.", 4): "client_late", ("Mehwish A.", 3): "therapist_old",
     ("Daniyal R.", 3): "missed", ("Zainab S.", 5): "client_early", ("Zainab S.", 9): "moved",
     ("Hamza T.", 3): "therapist", ("Iqra B.", 4): "client_late", ("Iqra B.", 7): "agreed",
-    ("Hira N.", 9): "moved", ("Fahad M.", 2): "walked_out", ("Usman K.", 8): "missed",
+    ("Hira N.", 9): "moved",
+    ("Usman K.", 8): "missed", ("Sana L.", 6): "client_early", ("Rabia D.", 9): "moved", ("Bilal Q.", 11): "missed",
+    ("Kamran Y.", 12): "moved", ("Tariq J.", 7): "client_late", ("Aleena G.", 8): "client_early",
+    ("Kamran Y.", 17): "agreed",
 }
 REVIEWS = [  # client, session, stars, words
     ("Hira N.", 3, 5, "Listens first and doesn't rush. I left with two things to try."),
@@ -152,16 +212,123 @@ REVIEWS = [  # client, session, stars, words
     ("Iqra B.", 8, 4, "Clear tasks each week, which suits me."),
     ("Noor F.", 2, 5, "I felt understood from the first minute."),
     ("Usman K.", 9, 5, ""),
+    ("Usman K.", 14, 5, "Eight months in and I feel like myself again."),
+    ("Hira N.", 12, 5, "Remembers everything, even small things from months ago."),
+    ("Sana L.", 4, 5, "We argue less, and we know how to stop. Thank you."),
+    ("Sana L.", 17, 5, "Worth every session."),
+    ("Bilal Q.", 5, 4, "Took my worry seriously and didn't just tell me to relax."),
+    ("Bilal Q.", 15, 5, ""),
+    ("Rabia D.", 3, 5, "Gentle and honest. I never felt rushed."),
+    ("Rabia D.", 12, 5, ""),
+    ("Rabia D.", 18, 5, "Helped me through the worst year of my life."),
+    ("Kamran Y.", 6, 5, "Speaks plainly and with respect. Very good with older people."),
+    ("Kamran Y.", 15, 4, ""),
+    ("Aleena G.", 5, 5, "He explained things to my parents too, which helped a lot."),
+    ("Aleena G.", 13, 5, ""),
+    ("Tariq J.", 5, 4, "Direct, no judgement. Evening times are useful."),
+    ("Tariq J.", 12, 5, "My family has noticed the difference."),
+    ("Daniyal R.", 8, 5, ""),
 ]
-JOURNALS = [  # client, days ago, title, text, topics
+JOURNALS = [  # client, days ago, title, text, topics (stressors, events)
     ("Zainab S.", 3, "After the mock exam", "It went better than I expected. I still compared my answers with everyone "
      "afterwards, which I know doesn't help. Slept six hours.", (["Exams", "Sleep"], ["Mock exam"])),
     ("Zainab S.", 11, "A bad ward round", "I froze when the professor asked me a question. Called Ammi in the evening "
      "and felt lighter.", (["Ward rounds"], ["Call with mother"])),
+    ("Zainab S.", 24, "Books out of the bedroom", "Day five of no books in bed. The first night felt wrong, like I was "
+     "being lazy. Last night I was asleep before midnight and I didn't dream about the pharmacology list.",
+     (["Sleep", "Exams"], ["New bedtime routine"])),
+    ("Zainab S.", 46, "Everyone else is ahead", "Maryam has finished the whole surgery syllabus. I have done half. I sat "
+     "in the library for three hours and read the same page.\n\nWriting it down, I notice I only compare myself with the "
+     "one person who is ahead.", (["Exams", "Comparing with others"], ["Library day"])),
+    ("Zainab S.", 70, "First Friday off", "No studying today. Went for chai with Amna and we talked about everything "
+     "except medicine. I felt guilty until about four o'clock, and after that I forgot to.",
+     (["Exams"], ["Day off", "Chai with Amna"])),
     ("Hira N.", 5, "Design review", "I spoke first today. My hands were cold but nobody noticed. Wrote the worry down "
      "and left it for seven o'clock.", (["Work"], ["Design review"])),
+    ("Hira N.", 19, "Phone in the kitchen", "Left the phone in the kitchen at ten. Checked it once. There were two "
+     "messages and neither was about me. I think I expected a disaster.", (["Late messages"], ["Phone-free evening"])),
+    ("Hira N.", 37, "That comment again", "Bilal said the layout was \"a bit safe\" and I have been turning it over since "
+     "Tuesday. I wrote two columns like we practised: what he said, and what I added myself. The second one was much "
+     "longer.", (["Feedback at work"], ["Team meeting"])),
+    ("Hira N.", 88, "Weekend in Murree", "Two days with my cousins. I didn't open my laptop. It rained and we played cards "
+     "the whole evening. I slept nine hours.", ([], ["Trip to Murree", "Time with cousins"])),
+    ("Hira N.", 140, "Deadline week", "Four nights in a row awake at three, going through the slides in my head. I know "
+     "them. I still go through them.", (["Deadlines", "Sleep"], ["Presentation week"])),
     ("Noor F.", 2, "Walk to the park", "Three walks this week. The baby slept the whole way and I had a coffee by "
      "myself.", (["Tiredness"], ["Walk in the park"])),
+    ("Noor F.", 9, "Six hours", "Sadia took the baby for the night and I slept six hours. I woke up and for a second I "
+     "felt like myself. Then I missed him, which surprised me.", (["Tiredness"], ["Night at sister's"])),
+    ("Noor F.", 16, "Everyone says enjoy it", "People keep telling me to enjoy this time. I smile and say yes. Today I "
+     "told Sadia it is hard and she didn't look shocked at all.", (["Expectations of others"], ["Talk with sister"])),
+    ("Daniyal R.", 4, "Ring road, first time", "Got on at Thokar and off at the next exit. Seven minutes. My heart was "
+     "going but I kept my hands loose like we practised. I sat in the car afterwards and laughed.",
+     (["Driving"], ["Drive on the ring road"])),
+    ("Daniyal R.", 22, "Ten minutes at my desk", "It started at 11:40 in the office. I didn't go to the washroom this "
+     "time. I counted, I looked at the plant, and by 11:50 I was answering emails.", (["Work"], ["Hard moment at work"])),
+    ("Daniyal R.", 53, "Model Town and back", "Drove to Khala's house alone. She had no idea it was a big deal and gave me "
+     "biryani to take home. Best biryani of my life.", (["Driving"], ["Visit to aunt"])),
+    ("Daniyal R.", 96, "Canal road", "Had to pull over again. A man knocked on the window to ask if I was all right. I was "
+     "embarrassed all day. Took the bus home.", (["Driving"], ["Pulled over on canal road"])),
+    ("Usman K.", 6, "Booking Hunza", "We booked the rooms for April. Bhai wants to drive, I said only if we stop in "
+     "Besham. I caught myself looking forward to something.", ([], ["Trip planned with brother"])),
+    ("Usman K.", 33, "Friday cricket", "Went back. Out for four runs, dropped a catch, and they still asked if I'm coming "
+     "next week.", ([], ["Cricket with friends"])),
+    ("Usman K.", 75, "Month end", "Closing the books until nine every night. Missed dinner with the children three times. "
+     "Mornings are heavy again this week.", (["Work hours"], ["Month-end closing"])),
+    ("Usman K.", 160, "Getting up", "It took me an hour to get out of bed. Shaved, which I hadn't done since Sunday. "
+     "Writing it here because you asked me to note the small things.", (["Mornings"], ["A slow morning"])),
+    ("Hamza T.", 7, "Sunday, really off", "Phone in the drawer from Saturday night. Took the kids to the zoo. My son held "
+     "my hand the whole way and I kept thinking how long it has been.", (["Work hours"], ["Trip to the zoo"])),
+    ("Hamza T.", 29, "The evening orders", "Third week of Asad doing the evening orders. He made one mistake and fixed it "
+     "himself. I had nothing to do at eight and ended up washing the car.", (["Business"], ["Handed over the orders"])),
+    ("Hamza T.", 58, "I shouted again", "Over a glass of water. She is six. I said sorry before she slept and she said "
+     "it's okay Baba, which made it worse.", (["Temper at home"], ["Said sorry to daughter"])),
+    ("Iqra B.", 1, "Five minutes", "I gave the talk. My voice shook for the first slide and then I was just talking. "
+     "Someone asked a question and I knew the answer.", (["Speaking in class"], ["Class presentation"])),
+    ("Iqra B.", 13, "Canteen, twice", "Ate in the canteen on Monday and Wednesday with Hafsa. Nobody looked. I checked.",
+     (["Being watched"], ["Lunch with Hafsa"])),
+    ("Iqra B.", 34, "One question", "I asked a question in statistics. Three other people wrote down the answer, so they "
+     "didn't know either.", (["Speaking in class"], ["Asked a question"])),
+    ("Iqra B.", 55, "Skipped again", "Group work today, so I said I was ill. Sat in the car park until the next class. I "
+     "don't want to do this for three more years.", (["Group work"], ["Missed a seminar"])),
+    ("Fahad M.", 8, "Dark curtains", "Finally put up the curtains. Five hours straight after the night shift. My mother "
+     "thought I had gone out.", (["Night shifts", "Sleep"], ["New curtains"])),
+    ("Fahad M.", 21, "Awake at noon", "Home at eight, in bed at nine, still awake at noon. Every motorbike in the street "
+     "goes past my window.", (["Night shifts", "Noise"], ["Night shift"])),
+    ("Fahad M.", 38, "A good shift", "A patient's father thanked all of us by name. I was tired but I walked home "
+     "instead of taking the rickshaw.", ([], ["Thanked by a family", "Walk home"])),
+    ("Kamran Y.", 10, "The garden", "Planted the winter vegetables. Saleem from next door came to tell me I was doing it "
+     "wrong and stayed for two hours.", ([], ["Gardening", "Neighbour's visit"])),
+    ("Kamran Y.", 41, "Tuesdays at the school", "Taught fractions to four boys today. One of them asked if I am coming "
+     "next week. I said yes before I thought about it.", ([], ["Volunteering at school"])),
+    ("Kamran Y.", 103, "Nothing in the diary", "Thirty-four years of meetings and now the diary is empty. I read the "
+     "newspaper twice.", (["Retirement", "Empty days"], ["A quiet day"])),
+    ("Kamran Y.", 180, "Her birthday", "Nasreen would have been 61. I took the children to the restaurant she liked. We "
+     "ordered too much, as she would have.", (["Missing his wife"], ["Family dinner"])),
+    ("Tariq J.", 12, "Walked away", "The contractor lied to my face and I walked around the block before I answered. "
+     "Twelve minutes. Then I told him what I needed, and he did it.", (["Work"], ["Argument with contractor"])),
+    ("Tariq J.", 48, "What my son said", "He told his mother he checks what mood I am in before he comes into the room. I "
+     "used to do that with my father.", (["Temper at home"], ["Talk with wife"])),
+    ("Tariq J.", 117, "Football in the street", "Played with my son and the neighbours' boys until Maghrib. My knees "
+     "hurt. He told everyone I was the goalkeeper.", ([], ["Football with son"])),
+    ("Mehwish A.", 78, "Abbu's letter", "I finished the letter to him. I read it out loud in his room and then I opened "
+     "the window. It is just a room now, and it is still his.", (["Missing her father"], ["Wrote a letter"])),
+    ("Mehwish A.", 92, "Photographs", "Ammi and I went through the old album. We laughed at his wedding moustache. I "
+     "didn't think we would laugh.", (["Missing her father"], ["Looked at photographs"])),
+    ("Mehwish A.", 120, "His room", "I went in to get a charger and came out without it.",
+     (["Missing her father"], ["A hard evening"])),
+    ("Sana L.", 200, "What I want to say", "Made a list before dinner, like we practised. Said two of the five things. He "
+     "listened to both.", (["Arguments at home"], ["Talk with husband"])),
+    ("Sana L.", 260, "Quiet house", "He slept in the other room again. I cleaned the kitchen at midnight because it was "
+     "the only thing I could fix.", (["Arguments at home"], ["Argument"])),
+    ("Aleena G.", 160, "Result day", "I passed. Not first, not third, and I am all right. Baba bought mithai for the "
+     "whole street.", (["Results"], ["Exam results"])),
+    ("Aleena G.", 195, "Timetable", "Two hours, then a break, then two hours. I kept to it for four days. On the fifth I "
+     "didn't, and I started again on the sixth.", (["Exams"], ["New study plan"])),
+    ("Saad J.", 2, "Third month in Lahore", "I know the bus routes now, and the man at the tandoor knows my order. Sunday "
+     "evenings are still the longest part of the week.", (["Missing home"], ["Settling in Lahore"])),
+    ("Saad J.", 7, "Called home", "Ammi put the phone on the table so I could hear everyone eating. I stayed on for forty "
+     "minutes and hardly said anything.", (["Missing home"], ["Call with family"])),
 ]
 
 
@@ -338,14 +505,17 @@ def notebook(w: Writes, tid: str, uid: str, spec: tuple, sessions: list[tuple[st
         "therapistId": tid, "clientId": uid, "clientDisplayName": name, "tags": tags, "keyVersion": crypto.KEY_VERSION,
         "pinnedSummaryEnc": nb.seal(tid, summary, nb.ctx_pinned(nid)), "pinnedUpdatedAt": last if summary else None,
         "createdAt": sessions[0][1]["confirmedAt"], "lastOpenedAt": last, "lastEditedAt": last})
+    seen, pool = -1, rnd.sample(EXTRA, len(EXTRA))
     for n, (aid, a) in enumerate(sessions, 1):
         # early sessions open with the first lines, later ones with the last
         i = min((n - 1) * len(brought) // max(len(sessions), len(brought)), len(brought) - 1)
+        said = brought[i] if i != seen else pool[n % len(pool)]
+        seen = i
         done = n < len(sessions) or a["endedAt"] < at - 4 * DAY
         w.set(nb.page_ref(nid, aid), {
             "type": "session", "appointmentId": aid, "sessionStart": a["start"], "sessionNumber": n,
             "title": nb.session_title(n, a["start"]), "template": "SOAP", "tags": tags[:1] if n % 3 else tags,
-            "contentEnc": nb.seal(tid, note_html(brought[i], rnd), nb.ctx_page(nid, aid)),
+            "contentEnc": nb.seal(tid, note_html(said, rnd), nb.ctx_page(nid, aid)),
             "keyVersion": crypto.KEY_VERSION, "status": "finalized" if done else "draft", "edited": True, "rev": 3,
             "createdAt": a["confirmedAt"], "updatedAt": a["endedAt"],
             **({"finalizedAt": a["endedAt"] + HOUR} if done else {})})
@@ -366,7 +536,7 @@ def free_from(tid: str, frm: datetime, hour: int) -> str | None:
     return min(day, key=lambda s: abs(s.get("start").astimezone(TZ).hour - hour)).id
 
 
-def add(tid: str, name: str | None, gender: str) -> None:
+def add(tid: str, name: str | None, gender: str, keep_hours: bool = False) -> None:
     at, rnd = ap.now(), random.Random(7)
     t = tref(tid).get().to_dict()
     if t.get("verificationStatus") != "Verified" or not t.get("published"):
@@ -380,15 +550,16 @@ def add(tid: str, name: str | None, gender: str) -> None:
     prof = {**PROFILE, "fullName": name, "gender": gender}
     if t.get("profession") != "psychiatrist":  # psychologists don't prescribe
         prof.update(title="Clinical psychologist", about=re.sub(r"I can also talk .*? for you\. ", "", prof["about"]))
-    tref(tid).update({**{f"profile.{k}": v for k, v in prof.items()}, "schedule": SCHEDULE, "hasSchedule": True,
+    schedule = t["schedule"] if keep_hours and t.get("schedule") else SCHEDULE
+    tref(tid).update({**{f"profile.{k}": v for k, v in prof.items()}, "schedule": schedule, "hasSchedule": True,
                       "updatedAt": SERVER_TIMESTAMP})
     fb_auth().update_user(tid, display_name=name)
     for s in db().collection("appointments").where("therapistId", "==", tid).stream():
         s.reference.update({"therapistName": name})
-    print("hours    ", slots.sync(tid, SCHEDULE))
+    print("hours    ", slots.sync(tid, schedule))
     t = tref(tid).get().to_dict()
 
-    # ---- the past six months
+    # ---- the past fourteen months
     w, taken, uids, held = Writes(), set(), {}, {}
     for s in db().collection("appointments").where("therapistId", "==", tid).stream():
         taken.add(s.get("start"))
@@ -465,8 +636,9 @@ def add(tid: str, name: str | None, gender: str) -> None:
         booking.pay(aid, FEE)
         return aid
 
-    for cname, days, hour in (("Zainab S.", 0, 16), ("Iqra B.", 0, 18), ("Noor F.", 1, 17), ("Hira N.", 2, 16),
-                              ("Usman K.", 5, 17), ("Hamza T.", 6, 11)):
+    for cname, days, hour in (("Zainab S.", 0, 18), ("Iqra B.", 0, 19), ("Noor F.", 1, 17), ("Hira N.", 2, 16),
+                              ("Usman K.", 5, 17), ("Hamza T.", 6, 11),
+                              ("Kamran Y.", 3, 10), ("Tariq J.", 4, 19)):
         book(cname, days, hour)
     aid = book("Daniyal R.", 2, 18)
     booking.ask_move(aid, free_from(tid, local(at + 5 * DAY, 0), 18))  # waits for the therapist
@@ -488,13 +660,14 @@ def main():
     p.add_argument("email", help="the test therapist's email")
     p.add_argument("--name", help="change the therapist's name")
     p.add_argument("--gender", choices=["female", "male", "unspecified"], default="unspecified")
+    p.add_argument("--keep-hours", action="store_true", help="keep the weekly hours the therapist has set")
     a = p.parse_args()
     tid = therapist(a.email)
     if a.what == "remove":
         print(remove(tid), "demo bookings removed")
         reliability.refresh(tid, ap.now())
     else:
-        add(tid, a.name, a.gender)
+        add(tid, a.name, a.gender, a.keep_hours)
 
 
 if __name__ == "__main__":

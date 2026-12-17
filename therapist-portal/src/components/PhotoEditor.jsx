@@ -250,7 +250,7 @@ export function PhotoDialog({ therapist, profile, onClose, onPicked }) {
   )
 }
 
-/** How clients will see the photo: the app's Find a therapist card, the profile and a session. */
+/** How clients will see the photo: the app's Find a therapist card, and the circle used everywhere else. */
 export function PhotoPreviews({ therapist, profile, url }) {
   const name = therapist.profile?.fullName || ''
   const stars = therapist.reviews?.average
@@ -269,16 +269,8 @@ export function PhotoPreviews({ therapist, profile, url }) {
         <small>{specialties.slice(0, 2).join(' · ') || 'Your specialties'}</small>
         {fee && <em>{rupees(fee)}</em>}
       </div>
-      <div className="phd-rounds">
-        <div>
-          <span className="phd-lbl">Your profile</span>
-          <span className="phd-round" style={{ width: 76, height: 76, background: colorFor(name) }}>{url ? <img src={url} alt="" /> : ini}</span>
-        </div>
-        <div>
-          <span className="phd-lbl">Sessions</span>
-          <span className="phd-round" style={{ width: 44, height: 44, background: colorFor(name) }}>{url ? <img src={url} alt="" /> : ini}</span>
-        </div>
-      </div>
+      <span className="phd-lbl">Profile and sessions</span>
+      <span className="phd-round" style={{ background: colorFor(name) }}>{url ? <img src={url} alt="" /> : ini}</span>
     </div>
   )
 }

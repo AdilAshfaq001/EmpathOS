@@ -132,15 +132,13 @@ class _EditorState extends ConsumerState<_Editor> {
     final picker = ref.read(photoPickerProvider);
     List<Uint8List> raw;
     try {
-      raw = camera ? [?await picker.fromCamera()] : await picker.fromGallery(_room);
+      raw = camera ? [?await picker.fromCamera(context)] : await picker.fromGallery(_room);
     } on PlatformException catch (e) {
       debugPrint('photo picker failed: $e');
       if (mounted) {
         showJournalMessage(
           context,
-          camera
-              ? 'EmpathOS needs the camera to take a photo. Allow it in your phone settings.'
-              : "Couldn't open your photos.",
+          "Couldn't open your photos.",
         );
       }
       return;

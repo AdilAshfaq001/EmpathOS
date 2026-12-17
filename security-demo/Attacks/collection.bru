@@ -1,0 +1,22 @@
+script:pre-request {
+  // Signs in Sara, Eve and Dr. Demo with their passwords, as the apps do, and keeps
+  // their tokens for 50 minutes. So the attacker here is really signed in.
+  const axios = require('axios');
+  const WEB_KEY = 'AIzaSyD9TX32riLAvqjtQjXrP6cNR0oHK80_VHE'; // public: it is in every copy of the portal
+  for (const who of ['sara', 'eve', 'doctor']) {
+    const since = Number(bru.getVar(who + '_since') || 0);
+    if (Date.now() - since < 50 * 60 * 1000) continue;
+    const r = await axios.post(
+      'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + WEB_KEY,
+      { email: 'secdemo-' + who + '@example.com', password: bru.getProcessEnv('DEMO_PASSWORD'), returnSecureToken: true }
+    );
+    bru.setVar(who + '_token', r.data.idToken);
+    bru.setVar(who + '_since', Date.now());
+  }
+}
+
+docs {
+  Each request is one attack. Press Send, and change anything you like first.
+  Green ticks in the Tests tab mean the attack was stopped.
+  Eve is the attacker, Sara is the victim, Dr. Demo is a therapist. All three are made up.
+}

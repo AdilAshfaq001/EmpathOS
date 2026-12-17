@@ -1,0 +1,32 @@
+meta {
+  name: 05 Eve cancels Sara's booking
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{api}}/appointments/{{process.env.SARAS_BOOKING}}/cancel
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{eve_token}}
+}
+
+body:json {
+  {
+    "reason": "Cancelled by Eve"
+  }
+}
+
+tests {
+  test("Eve can't cancel Sara's booking", function () {
+    expect(res.getStatus()).to.be.oneOf([404]);
+  });
+}
+
+docs {
+  **Attack (broken access control):** changing someone else's record.
+  **Expected:** 404. Send request 3 again to see that Sara's booking is still there.
+}

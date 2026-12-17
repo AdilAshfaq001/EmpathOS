@@ -1,0 +1,26 @@
+meta {
+  name: 04 Eve opens Sara's booking
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{api}}/appointments/{{process.env.SARAS_BOOKING}}/options
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{eve_token}}
+}
+
+tests {
+  test("Eve can't see Sara's booking", function () {
+    expect(res.getStatus()).to.be.oneOf([404]);
+  });
+}
+
+docs {
+  **Attack (broken access control, IDOR):** the same address as request 3, but signed in as Eve.
+  **Expected:** 404. Eve isn't even told that the booking exists.
+}

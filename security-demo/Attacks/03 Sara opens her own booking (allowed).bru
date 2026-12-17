@@ -1,0 +1,26 @@
+meta {
+  name: 03 Sara opens her own booking (allowed)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{api}}/appointments/{{process.env.SARAS_BOOKING}}/options
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{sara_token}}
+}
+
+tests {
+  test("Sara can see her own booking", function () {
+    expect(res.getStatus()).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  **Not an attack:** this shows that the booking exists and the server works.
+  **Expected:** 200, with the fee and refund.
+}

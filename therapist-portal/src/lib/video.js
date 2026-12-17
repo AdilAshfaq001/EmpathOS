@@ -8,7 +8,7 @@ export function joinPhase(a, now) {
   if (!a) return 'missing'
   if ([S.PENDING, S.OFFERED, S.ACCEPTED].includes(a.status)) return 'pending'
   if ([S.COMPLETED, S.NO_SHOW, S.CANCELLED, S.REJECTED].includes(a.status)) return 'closed'
-  if (a.status === S.IN_PROGRESS || a.status === S.READY) return 'open'
+  if (a.status === S.IN_PROGRESS || a.status === S.READY || a.joinAnytime) return 'open'
   return now.getTime() >= opensAt(a).getTime() ? 'open' : 'early'
 }
 

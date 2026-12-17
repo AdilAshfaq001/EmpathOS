@@ -15,6 +15,7 @@ from .. import crypto
 from .. import notebooks as nb
 from ..appointments import now as nb_now
 from ..firebase import ArrayUnion, Increment, SERVER_TIMESTAMP, db, together, transactional
+from ..protect import DocId
 from ..security import Principal, verified_therapist
 
 router = APIRouter(prefix="/notebooks", tags=["notebooks"])
@@ -394,7 +395,7 @@ def summary_versions(nid: str, p: Principal = Depends(verified_therapist)):
 # ----------------------------------------------------------------------------- follow-ups
 class FollowUpIn(BaseModel):
     text: str = Field(min_length=1, max_length=200)
-    pageId: str | None = None
+    pageId: DocId | None = None
 
 
 @router.post("/{nid}/followups", status_code=201)
@@ -414,7 +415,7 @@ def add_followup(nid: str, body: FollowUpIn, p: Principal = Depends(verified_the
 class FollowUpPatch(BaseModel):
     done: bool | None = None
     text: str | None = Field(None, min_length=1, max_length=200)
-    pageId: str | None = None  # the page it was ticked on
+    pageId: DocId | None = None  # the page it was ticked on
 
 
 @router.patch("/{nid}/followups/{fid}")

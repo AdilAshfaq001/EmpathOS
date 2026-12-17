@@ -41,6 +41,13 @@ def config() -> dict:
     return {**DEFAULT_CONFIG, **(snap.to_dict() if snap.exists else {})}
 
 
+def anytime(a: dict) -> bool:
+    """A booking marked for a demo (scripts/demo_anytime.py, nothing in the API can set it):
+    both can join whenever they like, it never becomes a no-show or closes by itself, and
+    the therapist can end it at any moment."""
+    return bool(a.get("joinAnytime"))
+
+
 def now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -114,6 +121,8 @@ def apply_attendance(aid: str, joins=(), leaves=(), room_closed: bool = False, s
         both = all(a.get(f"{s}JoinedAt") or f"{s}JoinedAt" in upd for s in SIDES)
         if both and a["status"] in (CONFIRMED, READY):
             upd.update({"status": IN_PROGRESS, "startedAt": at})
+        if all(presence.values()) and not a.get("togetherAt"):
+            upd["togetherAt"] = at  # both in the call for the first time (booking_rules.running)
         if upd or presence != before:
             tx.update(ref, {**upd, "presence": presence, "updatedAt": SERVER_TIMESTAMP})
         for i, e in enumerate(events):
@@ -206,6 +215,7 @@ def _no_show(ref, at: datetime, known: bool = True) -> str | None:
         money = a.get("money") or {}
         for who, amount in (("userId", money.get("refund", 0)), ("therapistId", money.get("payout", 0))):
             notify(a[who], "appointment_no_show", {"appointmentId": ref.id, "noShowBy": by, "amount": amount,
+                                                   "client": a.get("userDisplayName"),
                                                    "when": local_label(a["start"])})
         reliability.refresh(a["therapistId"], at)
     return by
@@ -256,7 +266,7 @@ def tick(at: datetime | None = None) -> dict:
       settled with the therapist paid in full (that question no longer exists).
     * Open video sessions: attendance is synced from LiveKit; 15 minutes after
       the start a session without both people becomes a No-show.
-    * A session nobody ended closes by itself 15 minutes after its planned end
+    * A session nobody ended closes by itself 15 minutes after its booked end
       (booking_rules.AUTO_END_AFTER): status Completed, the room closed. If the therapist
       walked out early while the client stayed, it closes at the planned end instead,
       with the missed time refunded (booking.walked_out)."""
@@ -298,7 +308,7 @@ def _tick_one(booking, snap, at, window, grace, down, out) -> None:
                 out["synced"] += 1
             except video.VideoUnavailable:
                 seen = False
-        if a["status"] == READY and start + grace <= at:
+        if a["status"] == READY and start + grace <= at and not anytime(a):
             if not seen and at < start + ATTENDANCE_WAIT:
                 return  # LiveKit can't be reached: try again before judging anyone
             missed = down is not None and down[0] < start + grace and down[1] > start - window

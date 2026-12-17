@@ -1,0 +1,36 @@
+meta {
+  name: 08 Eve edits her token to say admin
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{api}}/admin/cases
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{edited_token}}
+}
+
+script:pre-request {
+  const [head, body, signature] = bru.getVar('eve_token').split('.');
+  const claims = JSON.parse(Buffer.from(body, 'base64').toString('utf8'));
+  claims.role = 'admin';
+  claims.mfa = true;
+  const changed = Buffer.from(JSON.stringify(claims)).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+  bru.setVar('edited_token', [head, changed, signature].join('.'));
+}
+
+tests {
+  test("The edited token is refused", function () {
+    expect(res.getStatus()).to.be.oneOf([401]);
+  });
+}
+
+docs {
+  **Attack (forged token):** the script opens Eve's real token, changes her role to admin and packs it again.
+  **Try:** replace {{edited_token}} in the Headers tab with any text.
+  **Expected:** 401. The token is signed by Google, and the signature no longer matches.
+}

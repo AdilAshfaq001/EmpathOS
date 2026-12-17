@@ -1,0 +1,25 @@
+{
+ "labels": [
+  "anger",
+  "disgust",
+  "fear",
+  "happiness",
+  "neutral",
+  "sadness",
+  "surprise"
+ ],
+ "input": {
+  "size": 224,
+  "colour": "RGB",
+  "range": "0-255 float32",
+  "crop": "face box, no extra margin"
+ },
+ "temperature": 0.6600000000000001,
+ "unsure_cutoff": 0.57,
+ "precision": "fp16",
+ "parity": {
+  "top_label_agreement": 0.9988059701492538,
+  "max_probability_difference": 0.0238531231880188
+ },
+ "source": "HSEmotion mobilenet_7 (EmotiEffLib, Apache-2.0) fine-tuned by EmpathOS"
+}

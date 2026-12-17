@@ -100,13 +100,16 @@ Appointment appt(
   String movedBy = '',
   Money? money,
   String rejectMessage = '',
+  String moveRejectMessage = '',
   String closedReason = '',
   String cancelledBy = '',
   String cancelReason = '',
   String noShowBy = '',
   EarlyEnd? earlyEnd,
   EndRequest? endRequest,
+  bool joinAnytime = false,
 }) => Appointment(
+  joinAnytime: joinAnytime,
   id: id,
   userId: userId,
   therapistId: therapistId,
@@ -130,6 +133,7 @@ Appointment appt(
   money: money,
   rating: rating,
   rejectMessage: rejectMessage,
+  moveRejectMessage: moveRejectMessage,
   closedReason: closedReason,
   cancelledBy: cancelledBy,
   cancelReason: cancelReason,
@@ -168,6 +172,7 @@ Appointment copy(
   change: change,
   money: money,
   rejectMessage: a.rejectMessage,
+  moveRejectMessage: a.moveRejectMessage,
   closedReason: closedReason ?? a.closedReason,
   cancelledBy: cancelledBy ?? a.cancelledBy,
   cancelReason: a.cancelReason,
@@ -774,7 +779,7 @@ class FakePhotoPicker implements PhotoPicker {
   }
 
   @override
-  Future<Uint8List?> fromCamera() async {
+  Future<Uint8List?> fromCamera(BuildContext context) async {
     calls.add('camera');
     final c = camera;
     camera = null;

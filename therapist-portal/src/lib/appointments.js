@@ -42,6 +42,15 @@ export const STATUS_LABEL = {
   [S.REJECTED]: 'Declined',
 }
 
+/**
+ * When the session really runs, in ms (api/app/booking_rules.py running()): if both were in
+ * the call before the booked time, it started then and its full length ends that much sooner.
+ */
+export function runningTimes(startMs, endMs, togetherMs) {
+  const from = togetherMs && togetherMs < startMs ? togetherMs : startMs
+  return { runStartMs: from, runEndMs: from + (endMs - startMs) }
+}
+
 /** Firestore timestamps become dates, also inside offers and reschedule requests. */
 export function withDates(v) {
   if (typeof v?.toDate === 'function') return v.toDate()

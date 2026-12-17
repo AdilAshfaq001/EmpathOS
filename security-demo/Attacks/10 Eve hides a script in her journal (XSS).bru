@@ -1,0 +1,37 @@
+meta {
+  name: 10 Eve hides a script in her journal (XSS)
+  type: http
+  seq: 10
+}
+
+patch {
+  url: {{database}}/users/{{process.env.EVE_ID}}/journals/{{process.env.JOURNAL}}?updateMask.fieldPaths=title&updateMask.fieldPaths=text
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{eve_token}}
+}
+
+body:json {
+  {
+    "fields": {
+      "title": { "stringValue": "Please read <img src=x onerror=alert('hacked')>" },
+      "text": { "stringValue": "<script>alert('You have been hacked')</script>" }
+    }
+  }
+}
+
+tests {
+  test("Saved as plain text: now look at it in the portal", function () {
+    expect(res.getStatus()).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  **Attack (stored XSS):** Eve saves a script in an entry that she shares with Dr. Demo, hoping it runs in the therapist's browser.
+  **Try:** write your own script in the text.
+  **Expected:** 200, because any text may be saved. **The proof is in the portal:** sign in as Dr. Demo (DR-DEMO-LOGIN.bat),
+  open Clients, Eve, Shared journals. The script is shown as plain words and nothing happens.
+}

@@ -140,7 +140,7 @@ class _TestPhotos implements PhotoPicker {
   Future<List<Uint8List>> fromGallery(int limit) async => [_photo(0), _photo(60)].take(limit).toList();
 
   @override
-  Future<Uint8List?> fromCamera() async => _photo(30);
+  Future<Uint8List?> fromCamera(BuildContext context) async => _photo(30);
 }
 
 /// The "waiting to upload" mark on an entry card.

@@ -82,6 +82,10 @@ replaces section 3.12. The prototype in the same folder guides the screens. Wher
     out: at the planned end the client gets back the share for the missed time, and it counts as half a broken session,
     or a whole one if more than half was missed. Nothing changes if our server was down.
   - Not covered yet: a therapist leaving an abusive client counts as a walk-out. That needs a way to report a client.
+- Starting early (added 2026-12-17): the room opens 10 minutes before. If both are in the call before the booked start,
+  the session runs from then: the first 15 minutes, the last 5 minutes, the planned end and a walk-out's missed time all
+  follow it. No-shows, reminders, cancellation deadlines and the automatic end keep the booked time, so nobody loses out
+  because the other person came early. A late start doesn't push the end back.
 - Either side can back out of an accepted, unpaid booking at no cost.
 - Score bands come from the prototype, because the policy's graphic is missing: green from 98, orange from 95, red under
   95, and suspension under 90 with at least 3 broken sessions.
@@ -96,6 +100,19 @@ replaces section 3.12. The prototype in the same folder guides the screens. Wher
 
 - **In-app notifications only, no FCM push yet** (the doc sends push reminders 24 h and 15 min before a session).
   - Why: this keeps the first build simple. Push can be added later without changing the data.
+
+## Safety Hub (SDS Module 1 FE-9, Module 10 FE-9)
+
+- **In a call, the Safety Hub button is hidden while the therapist is there** (2026-12-17). The SDS asks for it on every
+  main screen, including video calls.
+  - Why: with the therapist present, they are the help. It still shows while the client is alone: in the waiting room, and
+    when the therapist drops out.
+
+## Credential expiry (SDS Module 12 FE-5)
+
+- **Only PMDC registrations expire.** Psychologists are verified by degree, which has no end date.
+- **Booked sessions go ahead after an expiry**; only the profile and new bookings stop, and those clients are told.
+  - Why: the client has paid and may need the session.
 
 ## Therapist portal
 

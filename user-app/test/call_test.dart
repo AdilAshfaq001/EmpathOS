@@ -102,7 +102,7 @@ void main() {
       final app = await openCall(tester, start: const CallStart(mic: false, camera: true));
       expect(app.session.startedWith, (mic: false, camera: true));
       expect(find.text('Dr. Ayesha Khan will join shortly'), findsOneWidget);
-      expect(find.text('Not recorded'), findsOneWidget);
+      expect(find.textContaining('ot recorded'), findsNothing); // said before joining, not in the call
       expect(find.text('Safety Hub'), findsOneWidget);
       expect(find.byTooltip('Unmute'), findsOneWidget); // joined muted
       expect(find.text('You can leave and rejoin anytime. Your therapist ends the session.'), findsOneWidget);
@@ -314,15 +314,18 @@ void main() {
       expect(app.location(tester), '/appointments/a1');
     });
 
-    testWidgets('the Safety Hub is always one tap away', (tester) async {
-      await openCall(tester, onStart: inCall);
+    testWidgets('the Safety Hub shows only while the client is alone in the call', (tester) async {
+      final app = await openCall(tester, onStart: inCall);
+      expect(find.text('Safety Hub'), findsNothing);
+      app.session.emit((s) => s.phase = CallPhase.waiting); // the therapist dropped out
+      await tester.pump();
       await tester.tap(find.text('Safety Hub'));
       await tester.pumpAndSettle();
       expect(find.text('Rescue 1122'), findsOneWidget);
       expect(find.text('Police 15'), findsOneWidget);
       await tester.tap(find.text('Leave the call'));
       await tester.pumpAndSettle();
-      expect(find.text('Leave the call?'), findsOneWidget);
+      expect(find.text('Leave the waiting room?'), findsOneWidget);
     });
   });
 

@@ -44,6 +44,12 @@ class MeScreen extends ConsumerWidget {
             onTap: () => context.go('/me/booking'),
           ),
           ListRow(
+            leading: const IconTile(Ic.face),
+            title: 'Face check',
+            subtitle: 'Preview · how your face looks right now',
+            onTap: () => context.go('/me/face'),
+          ),
+          ListRow(
             leading: const IconTile(Ic.bell),
             title: 'Notifications',
             subtitle: unread == 0 ? null : '$unread unread',

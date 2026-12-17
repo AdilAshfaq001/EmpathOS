@@ -1,0 +1,26 @@
+meta {
+  name: 07 Eve opens the admin page
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{api}}/admin/cases
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{eve_token}}
+}
+
+tests {
+  test("A client is not let in", function () {
+    expect(res.getStatus()).to.be.oneOf([403]);
+  });
+}
+
+docs {
+  **Attack (privilege escalation):** using an admin's page while signed in as a client.
+  **Expected:** 403.
+}

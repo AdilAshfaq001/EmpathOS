@@ -8,7 +8,6 @@ import '../../data/api.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../../ui/format.dart';
-import '../../ui/icons.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../therapists/therapist_avatar.dart';
@@ -23,8 +22,8 @@ class CallStart {
 }
 
 /// Waiting room (A18) and video call (M17): the therapist's video fills the
-/// screen, your own sits in a corner; mute, camera, flip, leave; the Safety
-/// Hub button is always visible (section 3.15).
+/// screen, your own sits in a corner; mute, camera, flip, leave. The Safety Hub
+/// button shows while the client is alone, not while the therapist is there.
 class CallScreen extends ConsumerStatefulWidget {
   const CallScreen({super.key, required this.appointmentId, this.start = const CallStart()});
 
@@ -342,20 +341,21 @@ class _TopBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
       child: Row(
         children: [
-          const Pill('Not recorded', tone: Tone.ok, icon: Ic.lock),
-          const SizedBox(width: 10),
           if (call.phase == CallPhase.inCall && started != null)
             Text(
               fmtElapsed(DateTime.now().difference(started)),
               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]),
             ),
           const Spacer(),
-          TextButton.icon(
-            onPressed: onSafety,
-            style: TextButton.styleFrom(foregroundColor: Colors.white, backgroundColor: Colors.white12),
-            icon: const Icon(Icons.health_and_safety_outlined),
-            label: const Text('Safety Hub'),
-          ),
+          // With the therapist there, they are the help. Alone (waiting, or they
+          // dropped out), the Safety Hub is one tap away.
+          if (call.phase != CallPhase.inCall)
+            TextButton.icon(
+              onPressed: onSafety,
+              style: TextButton.styleFrom(foregroundColor: Colors.white, backgroundColor: Colors.white12),
+              icon: const Icon(Icons.health_and_safety_outlined),
+              label: const Text('Safety Hub'),
+            ),
         ],
       ),
     );
@@ -430,7 +430,6 @@ class _WaitingRoom extends StatelessWidget {
                   children: [
                     _Tip(Icons.volume_up_outlined, 'Find a quiet spot'),
                     _Tip(Icons.battery_charging_full, 'Keep your device charged'),
-                    _Tip(Icons.lock_outline, 'This call is not recorded'),
                   ],
                 ),
               ),

@@ -1,0 +1,39 @@
+meta {
+  name: 12 Flood the server (do this last)
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{api}}/health
+  body: none
+  auth: none
+}
+
+script:pre-request {
+  const axios = require('axios');
+  const url = bru.getEnvVar('api') + '/health';
+  let passed = 0;
+  let stopped = false;
+  while (!stopped && passed < 3000) {
+    const batch = await Promise.all(
+      Array.from({ length: 50 }, () => axios.get(url).then(() => true, () => false))
+    );
+    passed += batch.filter(Boolean).length;
+    stopped = batch.includes(false);
+  }
+  bru.setVar('passed', passed);
+}
+
+tests {
+  test("The flood was stopped after " + bru.getVar("passed") + " requests", function () {
+    expect(res.getStatus()).to.be.oneOf([429]);
+  });
+}
+
+docs {
+  **Attack (denial of service):** the script sends requests as fast as it can until the server refuses, then sends this one.
+  **The limit:** 600 a minute from one address. The Tests tab shows how many got through (more than 600 if a new minute began meanwhile).
+  **Expected:** 429, "Too many requests".
+  **Do this last:** it blocks this laptop, and so the portal on it, for up to a minute. Other people are not affected.
+}

@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     # Journal topics (section 3.9): Gemini, called from the backend only. Models are
     # tried in order when one is overloaded (newer models often answer 503).
     gemini_api_key: str = ""
-    gemini_models: str = "gemini-2.5-flash,gemini-3.5-flash-lite,gemini-3.8-flash"
+    gemini_models: str = "gemini-3.5-flash-lite,gemini-3.8-flash"
     journal_sweep_minutes: int = 5
 
     # Journal voice entries: live speech to text with Deepgram (Nova-3), relayed by the
@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     # Reads (GET) reuse a token's sign-in check and account document for this long
     # instead of asking Google again; writes always check afresh. 0 turns it off.
     auth_cache_seconds: int = 60
+
+    # Protection for every route (app/protect.py). The limit is per address; people on the
+    # same Wi-Fi share one, so it is far above normal use.
+    rate_limits: bool = True
+    requests_per_minute: int = 600
+    max_request_bytes: int = 10 * 1024 * 1024  # the largest real one: five photos for a writing prompt
+    api_docs: bool = False  # API_DOCS=true shows /docs, the list of every endpoint
 
     # TOTP lockout
     mfa_max_failures: int = 5

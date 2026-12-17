@@ -19,6 +19,7 @@ import 'features/journal/journal_search_screen.dart';
 import 'features/journal/journal_widgets.dart';
 import 'features/journal/pin_screen.dart';
 import 'features/me/booking_rules_screen.dart';
+import 'features/me/face_check_screen.dart';
 import 'features/me/me_screen.dart';
 import 'features/notifications/notifications_screen.dart';
 import 'features/therapists/booking_screen.dart';
@@ -66,7 +67,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: 'me',
             pageBuilder: (_, s) => _tab(s, const MeScreen()),
-            routes: [GoRoute(path: 'booking', builder: (_, _) => const BookingRulesScreen())],
+            routes: [
+              GoRoute(path: 'booking', builder: (_, _) => const BookingRulesScreen()),
+              GoRoute(path: 'face', builder: (_, _) => const FaceCheckScreen()),
+            ],
           ),
           GoRoute(
             path: 'therapists',
@@ -90,8 +94,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: 'appointments',
-            pageBuilder: (_, s) =>
-                _tab(s, AppointmentsScreen(showPast: s.uri.queryParameters['tab'] == 'past')),
+            pageBuilder: (_, s) => _tab(s, AppointmentsScreen(showPast: s.uri.queryParameters['tab'] == 'past')),
             routes: [
               GoRoute(
                 path: ':aid',
@@ -142,16 +145,17 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: 'lock/:mode',
                 builder: (_, s) => JournalGate(
-                  child: PinScreen(
-                    mode: PinMode.values.asNameMap()[s.pathParameters['mode']] ?? PinMode.set,
-                  ),
+                  child: PinScreen(mode: PinMode.values.asNameMap()[s.pathParameters['mode']] ?? PinMode.set),
                 ),
               ),
               GoRoute(
                 path: ':jid',
                 builder: (_, s) => EntryReadScreen(entryId: s.pathParameters['jid']!),
                 routes: [
-                  GoRoute(path: 'edit', builder: (_, s) => EntryEditorScreen(entryId: s.pathParameters['jid']!)),
+                  GoRoute(
+                    path: 'edit',
+                    builder: (_, s) => EntryEditorScreen(entryId: s.pathParameters['jid']!),
+                  ),
                 ],
               ),
             ],

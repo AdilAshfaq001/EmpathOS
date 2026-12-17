@@ -1,0 +1,34 @@
+meta {
+  name: 02 NoSQL injection
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{api}}/appointments
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{eve_token}}
+}
+
+body:json {
+  {
+    "therapistId": { "$ne": null },
+    "slotId": "20260101-1000"
+  }
+}
+
+tests {
+  test("The injection was refused", function () {
+    expect(res.getStatus()).to.be.oneOf([422]);
+  });
+}
+
+docs {
+  **Attack:** the version for databases like ours: sending a query object, or a path to another record, instead of an id.
+  **Try:** put `"secdemo-doctor/private/account"` as the therapistId, to reach private contact details.
+  **Expected:** 422.
+}

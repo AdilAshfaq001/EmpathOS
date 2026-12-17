@@ -18,6 +18,7 @@ from .. import appointments as ap
 from .. import booking, reliability, video
 from .. import booking_rules as rules
 from ..firebase import SERVER_TIMESTAMP, db, transactional
+from ..protect import DocId
 from ..security import VERIFIED, Principal, app_user, participant, therapist, verified_therapist
 from .therapists import not_bookable
 
@@ -67,8 +68,8 @@ def refusals(fn):
 
 # ---------------------------------------------------------------- client: request, pick, pay
 class BookIn(BaseModel):
-    therapistId: str
-    slotId: str
+    therapistId: DocId
+    slotId: DocId
     note: str = Field("", max_length=rules.NOTE_MAX)
 
 
@@ -89,7 +90,7 @@ def book(body: BookIn, p: Principal = Depends(app_user)):
 
 
 class SlotIn(BaseModel):
-    slotId: str
+    slotId: DocId
 
 
 @router.post("/{aid}/pick")
@@ -177,7 +178,7 @@ def reject(aid: str, body: RejectIn, p: Principal = Depends(therapist)):
 
 
 class OfferIn(BaseModel):
-    slotIds: list[str] = Field(min_length=1, max_length=rules.MAX_OFFERED)
+    slotIds: list[DocId] = Field(min_length=1, max_length=rules.MAX_OFFERED)
     note: str = Field("", max_length=rules.NOTE_MAX)
     expect: float | None = None  # propose only: what it counts as if the client declines
 
@@ -239,7 +240,7 @@ def join(aid: str, p: Principal = Depends(participant)):
         raise HTTPException(409, _ENDED.get(a["status"], "This session can't be joined."))
     window = ap.config()["joinWindowMin"]
     opens = a["start"] - timedelta(minutes=window)
-    if a["status"] != ap.IN_PROGRESS and ap.now() < opens:
+    if a["status"] != ap.IN_PROGRESS and ap.now() < opens and not ap.anytime(a):
         raise HTTPException(409, f"You can join from {ap.local_label(opens).split(' · ')[1]}, "
                                  f"{window} minutes before the start.")
     if not video.configured():

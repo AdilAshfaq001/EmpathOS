@@ -1,0 +1,34 @@
+meta {
+  name: 01 SQL injection
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{api}}/appointments
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{eve_token}}
+}
+
+body:json {
+  {
+    "therapistId": "{{process.env.DOCTOR_ID}}",
+    "slotId": "' OR '1'='1"
+  }
+}
+
+tests {
+  test("The injection was refused", function () {
+    expect(res.getStatus()).to.be.oneOf([422]);
+  });
+}
+
+docs {
+  **Attack:** typing database commands where an id should be, hoping the server runs them.
+  **Try:** change slotId to anything, for example `x'; DROP TABLE users;--`
+  **Expected:** 422. We have no SQL, and an id may only contain letters, numbers, - and _.
+}

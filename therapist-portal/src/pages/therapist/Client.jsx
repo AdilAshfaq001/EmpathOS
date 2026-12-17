@@ -283,7 +283,6 @@ function Journals({ c, jid, open }) {
               <div className="chips">
                 {j.insights.events.length ? j.insights.events.map((s) => <Chip key={s}>{s}</Chip>) : <span className="mu sm">None found</span>}
               </div>
-              <p className="wp sm">From the journal analysis: estimates, not a diagnosis.</p>
             </>
           ) : (
             <p className="wp sm">…</p>

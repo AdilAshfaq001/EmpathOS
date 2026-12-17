@@ -114,7 +114,7 @@ class After:
 
 
 # ---------------------------------------------------------------- shared steps
-CLEARED = {"offer": None, "change": None, "lockedRefund": None, "endRequest": None}
+CLEARED = {"offer": None, "change": None, "lockedRefund": None, "endRequest": None, "moveRejectMessage": None}
 
 
 def _close(tx, aid, a, slots: Slots, reason: str, by: str, at: datetime, percent: int | None = None,
@@ -129,16 +129,18 @@ def _close(tx, aid, a, slots: Slots, reason: str, by: str, at: datetime, percent
     return upd
 
 
-def _end_change(tx, aid, a, slots: Slots, ended: datetime | None) -> None:
+def _end_change(tx, aid, a, slots: Slots, ended: datetime | None, message: str = "") -> None:
     """The original booking stays. `ended` starts the client's 2 hrs at the locked
-    rate, when the therapist's side ended the client's request (section 5)."""
+    rate, when the therapist's side ended the client's request (section 5). `message`:
+    why the therapist declined it, shown on the client's appointment page."""""
     slots.keep_only(a["slotId"])
     lock = None
     if ended and a["change"]["by"] == "user":
         lock = {"percent": a["change"]["percent"], "until": rules.lock_until(ended, a["start"])}
     elif a["change"]["by"] == "therapist":
         lock = a.get("lockedRefund")  # a window from an earlier request of the client's keeps running
-    tx.update(ref(aid), {"change": None, "lockedRefund": lock, "updatedAt": SERVER_TIMESTAMP})
+    tx.update(ref(aid), {"change": None, "lockedRefund": lock, "moveRejectMessage": message or None,
+                         "updatedAt": SERVER_TIMESTAMP})
 
 
 def _move_session(tx, aid, a, slots: Slots, slot_id: str, at: datetime) -> dict:
@@ -150,7 +152,7 @@ def _move_session(tx, aid, a, slots: Slots, slot_id: str, at: datetime) -> dict:
     upd = {**s, **CLEARED, "status": ap.CONFIRMED, "previousStart": a["start"], "movedBy": by, "movedAt": at,
            "graceUntil": None, f"{by}Rescheduled": True, "reminders": DELETE_FIELD, "readyAt": None,
            # someone may have been waiting in the old session's room
-           "userJoinedAt": None, "therapistJoinedAt": None, "presence": {}, "roomName": None,
+           "userJoinedAt": None, "therapistJoinedAt": None, "togetherAt": None, "presence": {}, "roomName": None,
            "updatedAt": SERVER_TIMESTAMP}
     if by == "user" and ch["percent"] < 100:
         upd["refundCap"] = ch["percent"]  # moving it late doesn't bring back a full refund (section 5)
@@ -187,7 +189,10 @@ def is_due(a: dict, at: datetime) -> bool:
             return at >= ch["replyBy"]
         return at >= a["start"] or any(s["start"] <= at for s in ch["slots"])
     if st == ap.IN_PROGRESS:
-        return bool(ch) or at >= a["end"] + rules.AUTO_END_AFTER or (at >= a["end"] and walked_out(a, at) is not None)
+        if ap.anytime(a):  # a demo booking stays open until the therapist ends it
+            return bool(ch)
+        return bool(ch) or at >= a["end"] + rules.AUTO_END_AFTER or (
+            at >= rules.running(a)[1] and walked_out(a, at) is not None)
     if st == ap.COMPLETED:  # still waiting on the old after-session question: settle it now
         return _old_question_open(a)
     return False
@@ -219,7 +224,7 @@ def _apply_due(tx, aid: str, a: dict, at: datetime) -> After:
         left = walked_out(a, at)
         if left:  # the therapist walked out early and the client stayed: it ended when they left
             fields, ended = walk_out_fields(tx, aid, a, left, at), left
-        else:  # nobody pressed End: it ends 15 min after the planned end
+        else:  # nobody pressed End: it ends 15 min after the booked end
             fields, ended = finish_fields(tx, aid, a, at), min(at, a["end"] + rules.AUTO_END_AFTER)
         early = fields.get("earlyEnd")
         tx.update(ref(aid), {"status": ap.COMPLETED, "endedAt": ended, "endedBy": "system",
@@ -334,7 +339,7 @@ def reject(aid: str, message: str) -> dict:
     def step(tx, a, at):
         out, slots = After(a, aid), Slots(tx, aid, a)
         if _asked_by_client(a):
-            _end_change(tx, aid, a, slots, at)
+            _end_change(tx, aid, a, slots, at, message)
             return out.tell("user", "move_rejected", timeout=False, percent=a["change"]["percent"], message=message), \
                 {"status": a["status"]}
         if a["status"] != ap.PENDING:
@@ -588,11 +593,12 @@ def end_check(a: dict, at: datetime, grace: timedelta, known: bool = True) -> tu
     now (how: None, "agreed" or "client_left"), or ("ask", None) when the client in the call
     must say yes first. Raises Refused, saying when it becomes possible, otherwise.
     `known`: whether we could just check with the video service who is in the call."""
-    if not rules.early_end(a["start"], a["end"], at):
+    start, end = rules.running(a)
+    if ap.anytime(a) or not rules.early_end(start, end, at):
         return "end", None  # the last 5 minutes, or past the planned end
-    if at < a["start"] + grace:
+    if at < start + grace:
         raise Refused(f"Sessions can't be ended in the first {round(grace / rules.MIN)} minutes. "
-                      f"You can end this one from {ap.local_time(a['start'] + grace)}.")
+                      f"You can end this one from {ap.local_time(start + grace)}.")
     if not known:
         raise Refused("We can't check who is in the call right now. Try again in a moment.")
     client = a.get("userDisplayName") or "Your client"
@@ -617,7 +623,7 @@ def finish_fields(tx, aid: str, a: dict, at: datetime, how: str | None = None) -
     """The session took place: the advance goes to the therapist (section 3). An early end
     the client agreed to, or one after they had left, is noted but costs nothing."""
     upd = {**payments.settle(tx, aid, a, 0, at), **CLEARED}
-    early = rules.early_end(a["start"], a["end"], at)
+    early = rules.early_end(*rules.running(a), at)
     if how and early:
         upd["earlyEnd"] = {"minutes": early["minutes"], "state": how, "at": at}
     return upd
@@ -628,11 +634,12 @@ def walked_out(a: dict, at: datetime) -> datetime | None:
     planned end, didn't come back, and the client stayed at least 5 minutes after that.
     None otherwise (including when the client had left first)."""
     here, left = a.get("presence") or {}, a.get("therapistLeftAt")
-    if here.get("therapist") or not left or not rules.early_end(a["start"], a["end"], left):
+    start, end = rules.running(a)
+    if here.get("therapist") or not left or not rules.early_end(start, end, left):
         return None
     client_left = a.get("userLeftAt")
     if here.get("user"):
-        stayed = min(at, a["end"]) - left
+        stayed = min(at, end) - left
     elif client_left and client_left > left:
         stayed = client_left - left
     else:
@@ -643,9 +650,10 @@ def walked_out(a: dict, at: datetime) -> datetime | None:
 def walk_out_fields(tx, aid: str, a: dict, left: datetime, at: datetime) -> dict:
     """The client gets back the share of the fee for the missed time, and it counts against
     the therapist. If our own server was down meanwhile, we can't be sure: nothing is taken."""
-    if ap.outage_during(left, a["end"]):
+    start, end = rules.running(a)
+    if ap.outage_during(left, end):
         return finish_fields(tx, aid, a, at)
-    e = rules.early_end(a["start"], a["end"], left)
+    e = rules.early_end(start, end, left)
     upd = {**payments.settle(tx, aid, a, e["percent"], at), **CLEARED,
            "earlyEnd": {**e, "state": "walked_out", "at": left, "refund": rules.split(a["fee"], e["percent"])[0]}}
     if a.get("paidAt"):

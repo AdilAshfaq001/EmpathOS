@@ -50,9 +50,10 @@ const DOC_SHORT = {
   qualification_certificate: 'Psychiatry certificate',
   attested_degree: 'Attested degree',
   experience_certificate: 'Experience letter',
+  pmdc_renewal: 'Renewed PMDC certificate',
 }
 
-function DocViewer({ tid, files: unsorted }) {
+export function DocViewer({ tid, files: unsorted }) {
   const files = [...unsorted].sort((a, b) => DOC_ORDER.indexOf(a.kind) - DOC_ORDER.indexOf(b.kind))
   const [active, setActive] = useState(files[0]?.id)
   const [urls, setUrls] = useState({})

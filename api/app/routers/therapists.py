@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from .. import appointments as ap
-from .. import audit, crypto, filestore, reliability
+from .. import audit, crypto, filestore, licenses, reliability
 from ..config import get_settings
 from ..firebase import SERVER_TIMESTAMP, db, fb_auth
 from ..keys import get_data_key
@@ -177,6 +177,25 @@ async def upload_credential_file(
     return {"id": stored.id, "kind": kind, "name": stored.name, "size": stored.size, "mime": stored.mime}
 
 
+# ---------------------------------------------------------------- renewing the PMDC registration
+@router.post("/me/renewal", status_code=201)
+async def send_renewal(file: UploadFile = File(...), p: Principal = Depends(therapist)):
+    """The renewed PMDC certificate, for an admin to check (app/licenses.py). The therapist
+    stays verified meanwhile. Its status and any reason are in private/renewal."""
+    why = licenses.renewal_block(p.therapist, ap.now())
+    if why:
+        raise HTTPException(409, why)
+    data = await file.read(get_settings().max_upload_bytes + 1)
+    try:
+        stored = filestore.store(db().collection("therapists").document(p.uid), get_data_key(p.uid), data,
+                                 file.filename or "PMDC renewal", {"purpose": "renewal", "kind": "pmdc_renewal"})
+    except filestore.FileRejected as e:
+        raise HTTPException(400, str(e))
+    licenses.submit(p.uid, {"id": stored.id, "name": stored.name})
+    audit.log(p, "Sent PMDC renewal", "therapist", p.uid, p.name)
+    return {"status": licenses.WAITING}
+
+
 # ---------------------------------------------------------------- submit
 YEAR_NOW = datetime.now(timezone.utc).year
 
@@ -263,7 +282,7 @@ def submit_credentials(body: SubmitIn, p: Principal = Depends(therapist)):
 # ---------------------------------------------------------------- taking bookings
 def not_bookable(t: dict | None, at: datetime) -> str | None:
     """Why a client can't send this therapist a new request, or None."""
-    if not t or t.get("verificationStatus") != VERIFIED or not t.get("published"):
+    if not t or t.get("verificationStatus") != VERIFIED or not t.get("published") or licenses.expired(t, at):
         return "This therapist isn't taking bookings."
     if not (t.get("profile") or {}).get("sessionFee") or not agreed_to_rules(t) or reliability.paused(t, at):
         return "This therapist isn't taking new bookings right now."

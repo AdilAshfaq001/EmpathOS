@@ -1,9 +1,11 @@
 import { Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import Bell from './Bell'
 import Icon, { Logo } from './Icon'
 import { Alert, Avatar, Loading } from './ui'
 import { usePhoto } from '../lib/photo'
 import { LOADS } from '../lib/loads'
+import { NotificationsContext, useNotifications } from '../lib/notifications'
 import { preload, preloadOn } from '../lib/useCached'
 import SignOutModal from './SignOutModal'
 import { useSession } from '../auth/session'
@@ -60,7 +62,14 @@ function BookingNotice({ t, now }) {
   const paused = suspension(t, now)
   let text = null
   if (!['/dashboard', '/appointments', '/profile'].includes(pathname)) return null
-  if (paused)
+  if (t.licenseExpired)
+    text = (
+      <>
+        <strong>Your PMDC registration has expired, so your profile is hidden.</strong> Sessions already booked still go
+        ahead. <Link to="/settings">{t.renewalWaiting ? 'See your renewal' : 'Send the renewed one'}</Link>
+      </>
+    )
+  else if (paused)
     text = (
       <>
         <strong>{paused.permanent ? "You can't take new bookings any more." : `You can't take new bookings until ${fmtDate(paused.until)}.`}</strong>{' '}
@@ -81,7 +90,7 @@ function BookingNotice({ t, now }) {
         <Link to="/profile">add your session fee</Link> first.
       </>
     )
-  return text && <div className="wbn"><Alert tone={paused ? 'error' : 'warn'} icon="alert">{text}</Alert></div>
+  return text && <div className="wbn"><Alert tone={paused || t.licenseExpired ? 'error' : 'warn'} icon="alert">{text}</Alert></div>
 }
 
 export default function AppShell({ admin }) {
@@ -89,6 +98,7 @@ export default function AppShell({ admin }) {
   const verified = s.therapist?.verificationStatus === 'Verified'
   // One live subscription shared by the dashboard and appointments pages.
   const appts = useTherapistAppointments(s.user?.uid, !admin && verified)
+  const notes = useNotifications(admin ? null : s.user?.uid)
   const now = useNow(60000)
   const warm = !admin && verified
   useEffect(() => {
@@ -153,11 +163,18 @@ export default function AppShell({ admin }) {
           )}
         </nav>
         <div className="wsf">
-          <Avatar name={name} size={34} color={admin ? '#e5ded3' : '#ece9f7'} src={admin ? null : photo} />
-          <div>
-            <strong>{name}</strong>
-            <small>{sub}</small>
-          </div>
+          <Link
+            className="wsfme"
+            to={admin ? '/admin/settings' : '/profile'}
+            title={admin ? 'Account and security' : 'Your profile'}
+            aria-label={`${name || 'You'}: open ${admin ? 'account and security' : 'your profile'}`}
+          >
+            <Avatar name={name} size={34} color={admin ? '#e5ded3' : '#ece9f7'} src={admin ? null : photo} />
+            <span>
+              <strong>{name}</strong>
+              <small>{sub}</small>
+            </span>
+          </Link>
           <button className="ib" onClick={() => setAskOut(true)} title="Sign out" aria-label="Sign out">
             <Icon name="out" size={18} />
           </button>
@@ -165,9 +182,11 @@ export default function AppShell({ admin }) {
       </aside>
       <main className="wm">
         {!admin && verified && <BookingNotice t={s.therapist} now={now} />}
-        <Suspense fallback={<Loading />}>
-          <Outlet context={{ appts }} />
-        </Suspense>
+        <NotificationsContext.Provider value={admin ? null : notes}>
+          <Suspense fallback={<Loading />}>
+            <Outlet context={{ appts }} />
+          </Suspense>
+        </NotificationsContext.Provider>
       </main>
       {askOut && <SignOutModal onClose={() => setAskOut(false)} />}
     </div>
@@ -199,7 +218,7 @@ export function PageHeader({ title, crumb, sub, right, updating }) {
         </div>
         {sub && <p>{sub}</p>}
       </div>
-      <div className="wtr">{right}</div>
+      <div className="wtr">{right}<Bell /></div>
     </header>
   )
 }

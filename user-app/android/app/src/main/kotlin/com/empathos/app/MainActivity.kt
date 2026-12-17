@@ -5,15 +5,19 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
+import com.empathos.app.face.FaceChannels
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var pendingPick: MethodChannel.Result? = null
+    private var face: FaceChannels? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Me > Face check: camera, face finding and the emotion model, all on the phone.
+        face = FaceChannels(this, this, flutterEngine)
         // Journal export: the person chooses a folder on the phone (Android's own
         // folder picker), and the export's folder of PDFs is made inside it. The
         // picker grants access to that folder only, so no storage permission.
@@ -40,6 +44,12 @@ class MainActivity : FlutterActivity() {
                 result.error("save-failed", e.message, null)
             }
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        face?.dispose()
+        face = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun pickFolder(result: MethodChannel.Result) {

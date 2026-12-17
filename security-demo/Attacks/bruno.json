@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "EmpathOS attacks",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

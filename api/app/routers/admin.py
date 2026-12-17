@@ -11,7 +11,8 @@ from fastapi.responses import Response
 from google.cloud.firestore_v1 import DELETE_FIELD
 from pydantic import BaseModel, Field
 
-from .. import audit, booking, crypto, filestore, reliability
+from .. import appointments as ap
+from .. import audit, booking, crypto, filestore, licenses, reliability
 from ..config import get_settings
 from ..firebase import SERVER_TIMESTAMP, db, fb_auth
 from ..keys import get_data_key
@@ -87,7 +88,8 @@ def list_cases(bucket: Literal["waiting", "needs_info", "done"] = "waiting", p: 
         )
     # Oldest first for the waiting queue, newest first otherwise
     out.sort(key=lambda r: r["submittedAt"] or datetime.min.replace(tzinfo=timezone.utc), reverse=bucket == "done")
-    return {"cases": out, "counts": {b: _count(s) for b, s in BUCKETS.items()}}
+    renewals = db().collection("therapists").where("renewalWaiting", "==", True).count().get()[0][0].value
+    return {"cases": out, "counts": {**{b: _count(s) for b, s in BUCKETS.items()}, "renewals": int(renewals)}}
 
 
 def _count(statuses: list[str]) -> int:
@@ -248,6 +250,60 @@ def decide(tid: str, body: DecisionIn, p: Principal = Depends(admin)):
     return {"status": body.decision}
 
 
+# ---------------------------------------------------------------- PMDC renewals (app/licenses.py)
+def _renewal(tid: str, t: dict) -> dict:
+    snap = licenses.renewal_ref(tid).get()
+    if not snap.exists:
+        raise HTTPException(404, "No renewal has been sent.")
+    return {"therapistId": tid, "name": _name(t), "expiry": t.get("licenseExpiry"),
+            "expired": licenses.expired(t, ap.now()), **snap.to_dict()}
+
+
+@router.get("/renewals")
+def list_renewals(p: Principal = Depends(admin)):
+    rows = [_renewal(s.id, s.to_dict()) for s in
+            db().collection("therapists").where("renewalWaiting", "==", True).stream()]
+    rows.sort(key=lambda r: r["submittedAt"])  # oldest first
+    return {"renewals": rows}
+
+
+@router.get("/renewals/{tid}")
+def get_renewal(tid: str, p: Principal = Depends(admin)):
+    t = _therapist(tid)
+    r = _renewal(tid, t)
+    fs = _tref(tid).collection("files").document(r["fileId"]).get()
+    _, c = _case(tid, t)
+    return {**r, "fields": c["fields"],
+            "file": {"id": fs.id, "kind": "pmdc_renewal", "name": fs.get("name"), "mime": fs.get("mime")}}
+
+
+class RenewalIn(BaseModel):
+    approve: bool
+    reason: str = Field(min_length=5, max_length=1000)
+    licenseExpiry: date | None = None
+    registerChecked: bool = False  # the admin looked the number up on the PMDC register
+
+
+@router.post("/renewals/{tid}/decision")
+def decide_renewal(tid: str, body: RenewalIn, p: Principal = Depends(admin)):
+    t = _therapist(tid)
+    reason = body.reason.strip()
+    if not t.get("renewalWaiting"):
+        raise HTTPException(409, "This renewal has already been decided.")
+    if len(reason) < 5:
+        raise HTTPException(400, "Write a reason for the audit log.")
+    if not body.approve:
+        out = licenses.decline(tid, reason)
+    else:
+        if not body.registerChecked:
+            raise HTTPException(400, "Check the registration on the PMDC register first.")
+        if not body.licenseExpiry or body.licenseExpiry <= max(date.today(), t["licenseExpiry"].date()):
+            raise HTTPException(400, "Enter the new validity date. It must be later than the current one.")
+        out = licenses.approve(tid, t, body.licenseExpiry)
+    audit.log(p, f"PMDC renewal: {out['status']}", "therapist", tid, _name(t), reason=reason)
+    return out
+
+
 # ---------------------------------------------------------------- therapists
 @router.get("/therapists")
 def list_therapists(status: str | None = Query(None), p: Principal = Depends(admin)):
@@ -266,6 +322,8 @@ def list_therapists(status: str | None = Query(None), p: Principal = Depends(adm
                 "verifiedWith": "PMDC" if t.get("profession") == "psychiatrist" else "HEC",
                 "verifiedAt": t.get("verifiedAt"),
                 "status": t.get("verificationStatus"),
+                "licenseExpiry": t.get("licenseExpiry"),
+                "licenseExpired": licenses.expired(t, ap.now()),
                 "published": t.get("published", False),
                 "rating": t.get("rating"),
             }

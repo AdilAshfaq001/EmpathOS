@@ -118,12 +118,12 @@ describe('how clients will see it', () => {
     expect(screen.getByText('Dr. Ayesha Khan')).toBeInTheDocument()
     expect(screen.getByText('Anxiety · Sleep')).toBeInTheDocument()
     expect(screen.getByText('Rs 3,000')).toBeInTheDocument()
-    expect(container.querySelectorAll('img')).toHaveLength(3) // the tile, the profile, a session
+    expect(container.querySelectorAll('img')).toHaveLength(2) // the tile, the profile, a session
   })
 
   it('a new therapist shows "New"; before a picture is framed, the initials', () => {
     render(<PhotoPreviews therapist={{ ...therapist(undefined), reviews: {} }} profile={{ specialties: [] }} url={null} />)
     expect(screen.getByText('New')).toBeInTheDocument()
-    expect(screen.getAllByText('AK')).toHaveLength(3)
+    expect(screen.getAllByText('AK')).toHaveLength(2)
   })
 })

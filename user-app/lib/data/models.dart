@@ -361,12 +361,14 @@ class Appointment {
     this.money,
     this.rating,
     this.rejectMessage = '',
+    this.moveRejectMessage = '',
     this.closedReason = '',
     this.cancelledBy = '',
     this.cancelReason = '',
     this.noShowBy = '',
     this.earlyEnd,
     this.endRequest,
+    this.joinAnytime = false,
   });
 
   final String id;
@@ -392,12 +394,18 @@ class Appointment {
   final Money? money;
   final int? rating;
   final String rejectMessage;
+
+  /// Why the therapist declined the client's reschedule request (the booking stays).
+  final String moveRejectMessage;
   final String closedReason;
   final String cancelledBy; // user | therapist | system
   final String cancelReason;
   final String noShowBy; // user | therapist | both | unknown
   final EarlyEnd? earlyEnd;
   final EndRequest? endRequest;
+
+  /// A demo booking: it can be joined whenever the client likes (the backend agrees).
+  final bool joinAnytime;
 
   static Appointment? fromMap(String id, Map<String, dynamic> d) {
     final start = asDate(d['start']), end = asDate(d['end']);
@@ -427,12 +435,14 @@ class Appointment {
       money: Money.fromMap(d['money']),
       rating: _int(d['rating']),
       rejectMessage: _str(d['rejectMessage']),
+      moveRejectMessage: _str(d['moveRejectMessage']),
       closedReason: _str(d['closedReason']),
       cancelledBy: _str(d['cancelledBy']),
       cancelReason: _str(d['cancelReason']),
       noShowBy: _str(d['noShowBy']),
       earlyEnd: EarlyEnd.fromMap(d['earlyEnd']),
       endRequest: EndRequest.fromMap(d['endRequest']),
+      joinAnytime: d['joinAnytime'] == true,
     );
   }
 
@@ -518,7 +528,7 @@ JoinState joinStateFor(Appointment a, DateTime now, {int windowMin = 10}) {
   if (a.status == ApptStatus.inProgress) return const JoinState(JoinKind.rejoin);
   if (ApptStatus.booked.contains(a.status)) {
     final opens = a.start.subtract(Duration(minutes: windowMin));
-    return now.isBefore(opens) ? JoinState(JoinKind.tooEarly, opens) : JoinState(JoinKind.open, opens);
+    return now.isBefore(opens) && !a.joinAnytime ? JoinState(JoinKind.tooEarly, opens) : JoinState(JoinKind.open, opens);
   }
   return const JoinState(JoinKind.none);
 }

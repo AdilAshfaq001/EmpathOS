@@ -73,7 +73,7 @@ export default function Therapists() {
           ) : (
             <table className="tbl">
               <thead>
-                <tr><th>Therapist</th><th>Verified with</th><th>Since</th><th>Profile</th><th>Status</th><th /></tr>
+                <tr><th>Therapist</th><th>Verified with</th><th>Since</th><th>Valid until</th><th>Profile</th><th>Status</th><th /></tr>
               </thead>
               <tbody>
                 {shown.map((r) => (
@@ -81,8 +81,9 @@ export default function Therapists() {
                     <td><strong>{r.name}</strong></td>
                     <td>{r.verifiedWith}</td>
                     <td>{fmtDate(r.verifiedAt, { year: 'numeric', weekday: undefined })}</td>
+                    <td>{r.licenseExpiry ? fmtDate(r.licenseExpiry, { year: 'numeric', weekday: undefined }) : 'No expiry'}</td>
                     <td>{r.published ? 'Published' : 'Hidden'}</td>
-                    <td><Chip tone={r.status === 'Verified' ? 'ok' : 'dng'}>{r.status === 'Verified' ? 'Active' : r.status}</Chip></td>
+                    <td><Chip tone={r.status === 'Verified' && !r.licenseExpired ? 'ok' : 'dng'}>{r.status !== 'Verified' ? r.status : r.licenseExpired ? 'PMDC expired' : 'Active'}</Chip></td>
                     <td className="r">
                       {r.status === 'Suspended' ? (
                         <Button variant="sec" size="sm" onClick={() => setModal({ r, action: 'restore' })}>Restore</Button>

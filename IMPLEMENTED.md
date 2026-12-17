@@ -154,6 +154,7 @@ backend, and the Firestore rules block it from the apps.
 | Therapist cancels or misses it | 100% back; counts as 0.25, 0.5 or 1 broken session by how late it was, and 2 for a no-show |
 | Therapist wants to end early | Not in the first 15 minutes (the no-show period). After that, a client in the call is asked in the call; it ends only if they say yes (no answer in 1 minute counts as no, and the therapist can ask again after 2 minutes). A client who has been gone 5 minutes isn't asked. In the last 5 minutes it ends straight away. Ended this way, the therapist is paid in full |
 | Therapist leaves more than 5 minutes early without ending, and the client stays at least 5 minutes | Settled at the planned end: the fee for the missed time goes back, and it counts as 0.5 broken session, or 1 if more than half was missed. Nothing changes if our server was down |
+| Both join before the booked start | The session counts from then, so these ending rules come that much sooner; no-shows, cancellation deadlines and the automatic end keep the booked time |
 | Nobody presses End | The session ends by itself 15 minutes after the scheduled end; the portal warns the therapist at the scheduled end |
 | Nobody joins, or our server was down | 100% back; doesn't count |
 | Score | Share of sessions kept in the last 90 days, shown after 10 sessions |

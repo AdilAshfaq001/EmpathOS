@@ -28,6 +28,8 @@ vi.mock('firebase/firestore', () => ({
   addDoc: vi.fn(async () => ({ id: 'new-template' })),
   setDoc: vi.fn(async () => {}),
   deleteDoc: vi.fn(async () => {}),
+  updateDoc: vi.fn(async () => {}),
+  writeBatch: vi.fn(() => ({ update: vi.fn(), commit: vi.fn(async () => {}) })),
   serverTimestamp: vi.fn(() => 'SERVER_TIMESTAMP'),
 }))
 

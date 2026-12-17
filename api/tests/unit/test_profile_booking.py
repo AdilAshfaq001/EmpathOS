@@ -257,6 +257,11 @@ def test_photo_upload_change_and_remove(world):
     assert r.status_code == 200 and r.json() == {"photoVersion": None}
     assert world.db.raw(f"therapists/{tid}/public/photo") is None
     assert "photoVersion" not in world.db.raw(f"therapists/{tid}")
+    # Removing twice changes nothing, and a photo added later gets a higher version,
+    # not 1 again: otherwise an open app would keep showing the removed one.
+    assert world.api.delete("/therapists/me/photo", headers=world.h(tok)).status_code == 200
+    assert _upload(world, tok, _jpeg(512, 512)).json() == {"photoVersion": 3}
+    assert world.db.raw(f"therapists/{tid}")["photoVersion"] == 3
 
 
 @pytest.mark.parametrize("data, says", [

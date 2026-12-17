@@ -149,6 +149,9 @@ void main() {
         ('move_accepted', t, 'Dr. Ayesha Khan accepted your new time. Your session is now on $when.'),
         ('move_rejected', {...t, 'timeout': false, 'percent': 100, 'message': ''},
             "Dr. Ayesha Khan couldn't reschedule your session, so it stays on $when. You can cancel for a full refund in the next 2 hours."),
+        ('therapist_license', t,
+            "Dr. Ayesha Khan's registration is being renewed. Your session on Fri 4 Dec · 5:00 PM still goes ahead, and "
+                'you can cancel or reschedule it as usual.'),
         ('move_rejected', {...t, 'timeout': true, 'percent': 50},
             "Dr. Ayesha Khan didn't answer your reschedule request, so it stays on $when. You can cancel for 50% back in the next 2 hours."),
         ('therapist_move', {...t, 'count': 3, 'message': ''},

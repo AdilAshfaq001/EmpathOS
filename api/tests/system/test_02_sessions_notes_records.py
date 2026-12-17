@@ -31,7 +31,7 @@ from livekit import api as lk
 from livekit import rtc
 
 from app import appointments as ap
-from app import video
+from app import security, video
 from app.config import get_settings
 from app.firebase import db
 from scripts.live import Peer, Rest, reshare, revoke, share, share_id
@@ -560,6 +560,7 @@ def test_another_verified_therapist_is_walled_off(S):
     need(S, "nid", "aid2")
     api, o, nid = S.api, S.other, S.nid
     db().document(f"therapists/{o.uid}").update({"verificationStatus": "Verified"})
+    security.forget(o.uid)  # written straight to Firestore; a real approval goes through /admin, which does this
     assert api.get("/notebooks", headers=o.h).json()["notebooks"] == []
     assert api.get(f"/notebooks/{nid}", headers=o.h).status_code == 404
     assert api.get(f"/notebooks/{nid}/pages/{S.aid}", headers=o.h).status_code == 404

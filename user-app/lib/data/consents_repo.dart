@@ -139,3 +139,40 @@ class FirestoreConsentsRepository implements ConsentsRepository {
     return Future.value();
   }
 }
+
+/// Consent for the face check (Me > Face check): users/{uid}/consents/faceCheck.
+/// Kept apart from [ConsentsRepository] so its other implementations don't change.
+class FaceCheckConsent {
+  FaceCheckConsent(this._db);
+
+  final FirebaseFirestore _db;
+
+  static const noticeVersion = 1;
+
+  DocumentReference<Map<String, dynamic>> _ref(String uid) => _db.doc('users/$uid/consents/faceCheck');
+
+  /// Accepted, not withdrawn, for the current wording; live and offline.
+  Stream<bool> watch(String uid) => _ref(uid).snapshots().map((d) =>
+      d.data()?['granted'] == true && d.data()?['revokedAt'] == null && d.data()?['noticeVersion'] == noticeVersion);
+
+  /// Written to the phone's store straight away; uploads by itself.
+  Future<void> accept(String uid) {
+    unawaited(_ref(uid)
+        .set({
+          'type': 'faceCheck',
+          'granted': true,
+          'grantedAt': FieldValue.serverTimestamp(),
+          'revokedAt': null,
+          'noticeVersion': noticeVersion,
+        })
+        .catchError((Object e) => debugPrint('faceCheck consent upload failed: $e')));
+    return Future.value();
+  }
+
+  Future<void> withdraw(String uid) {
+    unawaited(_ref(uid)
+        .set({'granted': false, 'revokedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true))
+        .catchError((Object e) => debugPrint('faceCheck consent upload failed: $e')));
+    return Future.value();
+  }
+}

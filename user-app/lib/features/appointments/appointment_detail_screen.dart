@@ -191,6 +191,8 @@ class _DetailState extends ConsumerState<_Detail> {
           )
         else if (!before)
           const StatusCard(Mood.ok, Ic.video, 'Your session is on now')
+        else if (a.moveRejectMessage.isNotEmpty)
+          StatusCard(Mood.warm, Ic.info, "$who couldn't reschedule it", text: 'Your session stays as booked. In $left.')
         else if (moved != null)
           StatusCard(
             Mood.ok,
@@ -201,6 +203,8 @@ class _DetailState extends ConsumerState<_Detail> {
           )
         else
           StatusCard(Mood.ok, Ic.check, "You're booked", text: 'In $left'),
+        if (before && a.moveRejectMessage.isNotEmpty)
+          TherapistNote(a.therapistName, a.moveRejectMessage, therapistId: a.therapistId),
       ],
       acts: [
         if (before)

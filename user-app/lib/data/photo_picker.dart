@@ -1,8 +1,13 @@
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart' show MaterialPageRoute;
 import 'package:image_picker/image_picker.dart';
 
-/// Picking photos for an entry: the phone's gallery or its camera. Tests use a
+import '../features/journal/journal_camera_screen.dart';
+
+/// Picking photos for an entry: the phone's gallery, or our own camera screen
+/// (it has a cross to leave without a photo; the phone's camera app doesn't). Tests use a
 /// fake. The phone shrinks large photos as they're picked; preparePhoto()
 /// finishes the job.
 abstract class PhotoPicker {
@@ -10,7 +15,7 @@ abstract class PhotoPicker {
   Future<List<Uint8List>> fromGallery(int limit);
 
   /// One photo from the camera (null if the client cancels).
-  Future<Uint8List?> fromCamera();
+  Future<Uint8List?> fromCamera(BuildContext context);
 }
 
 class ImagePickerPhotoPicker implements PhotoPicker {
@@ -46,13 +51,6 @@ class ImagePickerPhotoPicker implements PhotoPicker {
   }
 
   @override
-  Future<Uint8List?> fromCamera() async {
-    final f = await _picker.pickImage(
-      source: ImageSource.camera,
-      maxWidth: _side,
-      maxHeight: _side,
-      imageQuality: _quality,
-    );
-    return f?.readAsBytes();
-  }
+  Future<Uint8List?> fromCamera(BuildContext context) => Navigator.of(context, rootNavigator: true)
+      .push<Uint8List>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const JournalCameraScreen()));
 }

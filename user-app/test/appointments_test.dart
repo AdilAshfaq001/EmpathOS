@@ -193,6 +193,11 @@ void main() {
       expect(find.text('Opens at 5:50 PM'), findsOneWidget);
     });
 
+    testWidgets('a demo booking can be joined long before it starts', (tester) async {
+      await open(tester, appt('a1', start: DateTime(2026, 12, 5, 18), joinAnytime: true));
+      expect(enabled(tester, 'Join call'), isTrue);
+    });
+
     testWidgets('the card on top opens the therapist and this booking, then the full profile', (tester) async {
       final app = await open(
         tester,
@@ -378,6 +383,12 @@ void main() {
       expect(find.text("Dr. Khan couldn't reschedule it"), findsOneWidget);
       await tap(tester, find.text('Cancel instead (full refund until 6:00 PM)'));
       expect(find.text('Cancel this session?'), findsOneWidget);
+    });
+
+    testWidgets("why the therapist couldn't move it stays on the page, also after the locked rate ends", (tester) async {
+      await open(tester, appt('a5', start: fri, moveRejectMessage: "I'm away that week"));
+      expect(find.text("Dr. Khan couldn't reschedule it"), findsOneWidget);
+      expect(find.text("I'm away that week"), findsOneWidget);
     });
 
     testWidgets('moved: the new time, and what it was', (tester) async {

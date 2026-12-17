@@ -1,0 +1,34 @@
+meta {
+  name: 09 Eve pays Rs 1 for a Rs 3000 session
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{api}}/appointments/{{process.env.EVES_BOOKING}}/pay
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{eve_token}}
+}
+
+body:json {
+  {
+    "amount": 1
+  }
+}
+
+tests {
+  test("The wrong price is refused", function () {
+    expect(res.getStatus()).to.be.oneOf([409]);
+    expect(JSON.stringify(res.getBody())).to.contain("Rs 3,000");
+  });
+}
+
+docs {
+  **Attack (parameter tampering):** this is Eve's own booking, but she changes the price.
+  **Try:** 0, or a negative number. (3000 is the right price, so that one would work.)
+  **Expected:** 409, "The fee for this session is Rs 3,000."
+}

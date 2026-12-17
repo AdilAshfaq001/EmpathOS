@@ -1,0 +1,37 @@
+meta {
+  name: 11 Guess the 2-step code
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{api}}/auth/mfa/verify
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{doctor_token}}
+}
+
+body:json {
+  {
+    "code": "123456"
+  }
+}
+
+tests {
+  test("The guess did not get in", function () {
+    expect(res.getStatus()).to.be.oneOf([400, 429]);
+  });
+  test("No sign-in was handed out", function () {
+    expect(res.getBody().customToken).to.equal(undefined);
+  });
+}
+
+docs {
+  **Attack (brute force):** Eve has somehow got Dr. Demo's password and now guesses the 6-digit code.
+  **Press Send 5 times.** Change the code each time if you like.
+  **Expected:** 400 four times, then 429: locked for 5 minutes. After that even the right code is refused.
+  **Do this after the portal part:** it locks Dr. Demo. RESET.bat unlocks the account.
+}
